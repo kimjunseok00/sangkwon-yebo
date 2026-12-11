@@ -27,3 +27,12 @@ def test_missing_coordinates_are_dropped_not_zeroed(tmp_path):
     out = load_area_coords(f)
     assert list(out["area_code"]) == ["1"]
     assert out["lat"].notna().all() and (out["lat"] > 30).all()
+
+
+def test_area_name_is_returned(tmp_path):
+    """지도 툴팁용 상권 이름을 함께 돌려준다(#6, 11/28 요청)."""
+    f = tmp_path / "area.csv"
+    _write_area_csv(f, [["1314", "강남역", 202454, 444235]])
+    out = load_area_coords(f)
+    assert list(out.columns) == ["area_code", "area_name", "lat", "lon"]
+    assert out.iloc[0]["area_name"] == "강남역"

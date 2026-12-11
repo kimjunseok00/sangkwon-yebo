@@ -23,6 +23,15 @@ def _write_seoul_raw(raw_dir):
     raw = panel[list(back)].rename(columns=back).astype(str)
     for year, part in raw.groupby(panel["year"]):
         part.to_csv(raw_dir / f"store_{year}.csv", index=False, encoding="cp949")
+    # 영역-상권 파일(#6): 강남역 부근 TM 좌표(EPSG:5174) 주변에 상권마다 중심점 하나.
+    # 파일 속 이름은 일부러 dataset과 다르게 둔다(make_all이 dataset 이름을 먼저 쓰는지 확인).
+    codes = sorted(panel["area_code"].astype(str).unique())
+    pd.DataFrame({
+        "상권_코드": codes,
+        "상권_코드_명": [f"파일이름{i}" for i in range(len(codes))],
+        "엑스좌표_값": [202454 + i * 100 for i in range(len(codes))],
+        "와이좌표_값": [444235 + i * 100 for i in range(len(codes))],
+    }).to_csv(raw_dir / "area.csv", index=False, encoding="cp949")
 
 
 def _write_national_raw(raw_dir, n=3000, seed=0):
@@ -91,3 +100,25 @@ def test_app_falls_back_to_synthetic(tmp_path, monkeypatch):
     at = AppTest.from_file(str(APP), default_timeout=120).run()
     assert not at.exception
     assert at.warning and "가상 데이터" in at.warning[0].value
+
+
+def test_seoul_areas_published(built):
+    """서울판도 지도 좌표(areas.csv)를 만든다(#6). 이름은 dataset 기준, n_points는 1."""
+    processed, summary = built
+    assert summary["seoul"]["has_areas"]
+    seoul = load_all(processed / "published")["seoul"]
+    assert len(seoul.areas) == 25
+    assert seoul.areas["lat"].between(37.4, 37.7).all() and seoul.areas["lon"].between(126.7, 127.3).all()
+    assert (seoul.areas["n_points"] == 1).all()
+    assert seoul.areas["area_name"].str.startswith("가상상권").all()
+
+
+def test_seoul_without_area_file_still_builds(tmp_path):
+    """영역 파일이 없으면 지도 좌표만 빠지고 서울판은 그대로 만든다."""
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_seoul_raw(raw)
+    (raw / "area.csv").unlink()
+    summary = make_all(raw, tmp_path / "processed", only=["seoul"])
+    assert not summary["seoul"]["has_areas"]
+    assert not (tmp_path / "processed" / "published" / "seoul" / "areas.csv").exists()
