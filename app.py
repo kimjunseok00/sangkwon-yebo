@@ -16,7 +16,7 @@ from core import config
 from core.published import Dataset, load_all, synthetic_fallback
 from core.llm import LLMError
 from engine.ask import extract, search
-from ui import theme
+from ui import compare, theme
 from ui.map import render_area_map
 from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
 
@@ -56,7 +56,8 @@ if ds.meta.get("source") == "synthetic":
 st.markdown(theme.masthead_html(LABELS.get(choice, choice), base_year), unsafe_allow_html=True)
 st.markdown(theme.level_legend_html(), unsafe_allow_html=True)
 st.markdown(
-    theme.nav_html([("성적표", "scorecard"), ("지도", "map"), ("예보 표", "forecast"), ("묻기", "ask")]),
+    theme.nav_html([("성적표", "scorecard"), ("지도", "map"), ("예보 표", "forecast"), ("묻기", "ask"),
+                    ("후보지 비교", "compare")]),
     unsafe_allow_html=True,
 )
 
@@ -154,3 +155,31 @@ if answer_key in st.session_state:
                                "rank_in_industry": "위험 순위", "n_in_industry": "같은 업종 지역 수"},
             )
             st.caption(config.CAUTION_TEXT)
+
+# --- 5. 후보지 비교(#9): 같은 업종 상권 2곳부터 3곳까지 나란히. 위 예보 표와 같은 데이터(ds)를 쓴다 ---
+st.markdown(theme.section_html(5, "후보지 비교: 같은 업종, 다른 동네",
+                               "업종 하나와 상권 2곳 또는 3곳을 고르면 예보 단계, 순위, 폐업률 추이, 점포 수를 나란히 보여 줍니다.",
+                               anchor="compare"), unsafe_allow_html=True)
+cmp_industries = sorted(scores["industry_name"].dropna().unique())
+cmp_industry = st.selectbox("비교 업종", cmp_industries, index=cmp_industries.index(compare.default_industry(cmp_industries)),
+                            key=f"compare_industry_{choice}")
+cmp_view = scores[scores["industry_name"] == cmp_industry]
+cmp_labels = compare.area_labels(cmp_view)
+cmp_codes = st.multiselect(
+    "비교할 상권 (2곳부터 3곳까지)", list(cmp_labels), default=compare.default_picks(cmp_view),
+    format_func=lambda c: cmp_labels[c], max_selections=compare.MAX_PICKS,
+    key=f"compare_areas_{choice}_{cmp_industry}",
+)
+if len(cmp_codes) < compare.MIN_PICKS:
+    st.info("비교할 상권을 2곳 이상 고르세요.")
+else:
+    # 고른 순서대로 칸을 놓는다
+    picked = cmp_view.set_index("area_code").loc[cmp_codes].reset_index()
+    trend = compare.close_rate_trend(picked, ds.history)
+    st.markdown(compare.COMPARE_CSS, unsafe_allow_html=True)
+    st.markdown(compare.summary_text(picked, cmp_labels))
+    for col, (_, row) in zip(st.columns(len(picked)), picked.iterrows()):
+        store_line = compare.store_text(*compare.store_change(row["area_code"], picked, ds.history))
+        col.markdown(compare.card_html(row, cmp_labels[row["area_code"]], trend, store_line), unsafe_allow_html=True)
+    st.plotly_chart(compare.trend_figure(trend, cmp_labels, cmp_industry), width="stretch")
+    st.caption(theme.source_text(choice, base_year, extra=config.CAUTION_TEXT))
