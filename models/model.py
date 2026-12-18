@@ -39,3 +39,18 @@ def predict_score(model: HistGradientBoostingClassifier, df: pd.DataFrame,
     """위험 점수(0~1). 높을수록 위험. 학습 때 실제로 쓴 특징만 쓴다."""
     used = getattr(model, "used_features_", features)
     return pd.Series(model.predict_proba(df[used])[:, 1], index=df.index)
+
+
+def risk_factors(model, row: pd.Series, industry_means: pd.Series) -> list[tuple[str, float]]:
+    """같은 연도·업종 평균으로 한 특징씩 바꿨을 때 점수가 내려가는 요인을 반환한다."""
+    names = model.used_features_
+    candidates = [f for f in names if pd.notna(row[f]) and pd.notna(industry_means[f])]
+    original = row[names].astype(float)
+    variants = [original]
+    for feature in candidates:
+        changed = original.copy()
+        changed[feature] = industry_means[feature]
+        variants.append(changed)
+    scores = predict_score(model, pd.DataFrame(variants).reset_index(drop=True)).to_numpy()
+    drops = [(f, float(scores[0] - score)) for f, score in zip(candidates, scores[1:]) if score < scores[0]]
+    return sorted(drops, key=lambda item: -item[1])[:3]
