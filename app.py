@@ -14,6 +14,8 @@ import streamlit as st
 
 from core import config
 from core.published import Dataset, load_all, synthetic_fallback
+from core.llm import LLMError
+from engine.ask import extract, search
 from ui.map import render_area_map
 
 LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "synthetic": "가상 데이터"}
@@ -88,3 +90,35 @@ if hit:
                    f"{last['hit_rate']:.0%}가 실제로 다음 해 같은 업종 상위 25%였습니다 "
                    f"(아무 곳이나 골랐다면 {last['base_rate']:.0%}).")
 st.caption(f"{base_year}년 말까지의 데이터로 {base_year + 1}년을 예측한 값입니다. {config.CAUTION_TEXT}")
+
+# 검색 결과는 선택한 데이터셋의 예보 표에서 가져온다.
+
+st.subheader("자연어로 묻기")
+with st.form(f"ask-{choice}"):
+    question = st.text_input("지역과 업종을 포함한 질문", placeholder="마포구에서 치킨집 덜 위험한 곳 알려줘",
+                             max_chars=300)
+    submitted = st.form_submit_button("조회")
+answer_key = f"ask-result-{choice}"
+if submitted:
+    try:
+        st.session_state[answer_key] = extract(question, sorted(scores["industry_name"].dropna().unique()))
+    except LLMError:
+        st.session_state.pop(answer_key, None)
+        st.warning("질문을 해석할 수 없습니다. Gemini 연결과 키 설정을 확인해 주세요.")
+
+if answer_key in st.session_state:
+    conditions = st.session_state[answer_key]
+    if conditions is None:
+        st.info("업종과 지역을 알려 주세요.")
+    else:
+        matches = search(scores, conditions)
+        if matches.empty:
+            st.info("선택한 데이터에 해당 지역·업종의 예보가 없습니다.")
+        else:
+            st.dataframe(
+                matches[["area_name", "industry_name", "level", "rank_in_industry", "n_in_industry"]],
+                hide_index=True,
+                column_config={"area_name": "지역", "industry_name": "업종", "level": "예보 단계",
+                               "rank_in_industry": "위험 순위", "n_in_industry": "같은 업종 지역 수"},
+            )
+            st.caption(config.CAUTION_TEXT)
