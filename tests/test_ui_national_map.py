@@ -1,0 +1,136 @@
+"""ui/national_map.py 테스트 (이슈 #6 전국판, 주초현).
+
+전국 좌표 파일이 없으므로 테스트 안에서 만든 작은 가상 표로만 확인한다.
+"""
+
+from types import SimpleNamespace
+
+import pandas as pd
+import plotly.graph_objects as go
+
+from ui.map import LEVEL_COLORS, render_area_map
+from ui.national_map import (
+    HAS_FORECAST_COLOR,
+    HAS_FORECAST_LABEL,
+    NO_FORECAST_COLOR,
+    NO_FORECAST_LABEL,
+    REGIONS,
+    Region,
+    render_national_overview,
+    selectable_regions,
+)
+
+_AREAS = pd.DataFrame(
+    {"area_code": ["1"], "area_name": ["테스트상권"], "lat": [37.5], "lon": [127.0], "n_points": [1]}
+)
+
+
+def _ds(areas):
+    """selectable_regions가 보는 것(areas)만 가진 가짜 데이터셋."""
+    return SimpleNamespace(areas=areas)
+
+
+def _trace(fig: go.Figure, name: str):
+    return next(t for t in fig.data if t.name == name)
+
+
+def test_regions_are_17_unique_and_inside_korea():
+    """17개 시도가 한 번씩 있고, 밑그림 위치가 한반도 범위 안에 있다."""
+    assert len(REGIONS) == 17
+    assert len({r.name for r in REGIONS}) == 17
+    for r in REGIONS:
+        assert 33 <= r.lat <= 39 and 124 <= r.lon <= 132, r.name
+
+
+def test_only_seoul_has_forecast_now():
+    """지금은 서울만 예보 데이터셋이 적혀 있다(#20 판정: 서울판만 제품)."""
+    with_data = [r for r in REGIONS if r.dataset is not None]
+    assert [r.name for r in with_data] == ["서울특별시"]
+    assert with_data[0].dataset == "seoul"
+    assert with_data[0].source
+
+
+def test_seoul_selectable_when_seoul_areas_exist():
+    """서울 데이터셋에 좌표가 있으면 서울만 고를 수 있다. 전국판 데이터가 있어도 다른 지역은 늘지 않는다."""
+    ready = selectable_regions({"seoul": _ds(_AREAS), "national": _ds(_AREAS)})
+    assert [r.name for r in ready] == ["서울특별시"]
+
+
+def test_nothing_selectable_without_coordinates():
+    """좌표 파일이 없거나 서울 데이터셋이 없으면 고를 지역이 없다(빈 지도를 띄우지 않는다)."""
+    assert selectable_regions({"seoul": _ds(None)}) == []
+    assert selectable_regions({"synthetic": _ds(_AREAS)}) == []
+    assert selectable_regions({}) == []
+
+
+def test_region_added_later_becomes_selectable():
+    """나중에 지역의 dataset만 적으면 그 지역도 고를 수 있다."""
+    regions = (
+        Region("서울특별시", 37.5665, 126.9780, 10, dataset="seoul"),
+        Region("부산광역시", 35.1796, 129.0756, 10, dataset="busan"),
+        Region("제주특별자치도", 33.4890, 126.4983, 9.5),
+    )
+    ready = selectable_regions({"seoul": _ds(_AREAS), "busan": _ds(_AREAS)}, regions)
+    assert [r.name for r in ready] == ["서울특별시", "부산광역시"]
+
+
+def test_overview_splits_regions_by_forecast():
+    """전국 지도에서 서울은 '예보 있음', 나머지 16곳은 '예보 없음'으로 찍힌다."""
+    ready = selectable_regions({"seoul": _ds(_AREAS)})
+    fig = render_national_overview(ready)
+    has = _trace(fig, HAS_FORECAST_LABEL)
+    none = _trace(fig, NO_FORECAST_LABEL)
+    assert len(has.lat) == 1
+    assert len(none.lat) == 16
+    assert all("서울특별시" in c for c in has.customdata)
+    assert not any("서울특별시" in c for c in none.customdata)
+
+
+def test_overview_without_ready_regions_marks_all_as_no_forecast():
+    """고를 지역이 없으면 '예보 있음' 점이 없고 17곳 모두 '예보 없음'이다."""
+    fig = render_national_overview([])
+    assert [t.name for t in fig.data] == [NO_FORECAST_LABEL]
+    assert len(fig.data[0].lat) == 17
+
+
+def test_overview_colors_do_not_look_like_forecast_levels():
+    """전국 지도의 두 색은 예보 단계 색(평이·관심·주의)과 다르다. 위치 표시를 예보로 오해하지 않게."""
+    level_colors = {c.upper() for c in LEVEL_COLORS.values()}
+    assert HAS_FORECAST_COLOR.upper() not in level_colors
+    assert NO_FORECAST_COLOR.upper() not in level_colors
+    fig = render_national_overview(selectable_regions({"seoul": _ds(_AREAS)}))
+    assert _trace(fig, HAS_FORECAST_LABEL).marker.color == HAS_FORECAST_COLOR
+    assert _trace(fig, NO_FORECAST_LABEL).marker.color == NO_FORECAST_COLOR
+
+
+def test_overview_shows_no_numbers():
+    """전국 지도의 hover에는 지역 이름과 예보 유무만 있고 숫자(점수·순위)는 없다."""
+    fig = render_national_overview(selectable_regions({"seoul": _ds(_AREAS)}))
+    texts = " ".join(str(c) for t in fig.data for c in t.customdata)
+    assert not any(ch.isdigit() for ch in texts)
+
+
+def test_area_map_accepts_region_view():
+    """상권 지도에 지역 이름·중심·확대 수준을 넘기면 제목과 화면 위치에 반영된다."""
+    row = {
+        "area_code": "1", "area_name": "테스트상권", "lat": 35.18, "lon": 129.07, "level": "주의",
+        "close_rate": 0.2, "stores_avg": 12, "rank_in_industry": 1, "n_in_industry": 10,
+    }
+    fig, n_dropped = render_area_map(
+        pd.DataFrame([row]), industry_name="한식", region_name="부산광역시", center=(35.1796, 129.0756), zoom=10
+    )
+    assert n_dropped == 0
+    assert fig.layout.title.text.startswith("부산광역시 상권 예보 지도")
+    assert fig.layout.map.center.lat == 35.1796
+    assert fig.layout.map.zoom == 10
+
+
+def test_area_map_default_is_still_seoul():
+    """지역 인자를 넘기지 않으면 지금까지와 같은 서울 지도다(기존 호출이 그대로 동작)."""
+    row = {
+        "area_code": "1", "area_name": "테스트상권", "lat": 37.5, "lon": 127.0, "level": "평이",
+        "close_rate": 0.1, "stores_avg": 5, "rank_in_industry": 3, "n_in_industry": 10,
+    }
+    fig, _ = render_area_map(pd.DataFrame([row]))
+    assert fig.layout.title.text == "서울 상권 예보 지도"
+    assert fig.layout.map.center.lat == 37.5665

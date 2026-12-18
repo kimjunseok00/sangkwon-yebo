@@ -1,0 +1,127 @@
+"""전국 지도: 예보가 있는 지역만 고를 수 있고, 나머지 지역은 위치만 보여 준다. (이슈 #6 전국판, 주초현)
+
+왜 이렇게 만드나
+  #20 판정(12/14)으로 전국판은 예보에 쓰지 않고 서울판만 낸다. 그래도 지도는 전국 단위로 두고,
+  예보가 있는 지역(지금은 서울)만 골라 상권 지도로 들어가게 한다. 다른 지역은 위치만 찍어 둔 밑그림이다.
+
+나중에 지역을 붙이는 방법
+  REGIONS에서 그 지역의 dataset에 published/<이름>/ 폴더 이름을, source에 자료 출처를 적는다.
+  그 폴더에 scores.csv와 areas.csv(core.schemas.AREA_COLUMNS)가 있으면 지역 목록에 자동으로 나타나고,
+  상권 지도는 ui/map.py의 render_area_map을 그대로 쓴다.
+
+밑그림 위치(lat, lon)는 시도청 근처의 대략 좌표다. 화면에 지역 위치를 보여 주는 데만 쓰고,
+예보나 다른 계산에는 쓰지 않는다.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import plotly.graph_objects as go
+
+# 전국 지도의 두 가지 표시. 예보 단계 색(ui.map.LEVEL_COLORS)과 겹치지 않게 흑백만 쓴다(AGENTS.md)
+HAS_FORECAST_COLOR = "#202124"  # 진한 회색: 예보가 있는 지역
+NO_FORECAST_COLOR = "#D0D3D6"  # 옅은 회색: 위치만 표시한 지역. 평이(#9AA0A6)보다 옅게 해 구분한다
+HAS_FORECAST_LABEL = "예보 있음"
+NO_FORECAST_LABEL = "예보 없음"
+
+NO_FORECAST_NOTICE = "서울 밖 지역은 아직 예보가 없어 위치만 표시했습니다."
+
+# 대한민국 전체가 한 화면에 들어오는 중심과 확대 수준(제주까지 보이게 조금 남쪽으로)
+_KOREA_CENTER = {"lat": 36.0, "lon": 127.8}
+_KOREA_ZOOM = 5.6
+
+
+@dataclass(frozen=True)
+class Region:
+    """지도에 올리는 지역(시도) 하나."""
+
+    name: str  # 화면에 보이는 이름
+    lat: float  # 밑그림용 대략 위치(시도청 근처). 예보 계산에는 쓰지 않는다
+    lon: float
+    zoom: float  # 상권 지도로 들어갈 때 확대 수준
+    dataset: str | None = None  # 예보가 있는 published/<이름>. None이면 위치만 표시
+    source: str | None = None  # 지도 아래 출처 문구(예보가 있는 지역만)
+
+
+# 17개 시도. 지금은 서울만 예보(published/seoul)가 있다
+REGIONS: tuple[Region, ...] = (
+    Region("서울특별시", 37.5665, 126.9780, 10, dataset="seoul", source="서울시 상권분석서비스"),
+    Region("부산광역시", 35.1796, 129.0756, 10),
+    Region("대구광역시", 35.8714, 128.6014, 10),
+    Region("인천광역시", 37.4563, 126.7052, 10),
+    Region("광주광역시", 35.1595, 126.8526, 10.5),
+    Region("대전광역시", 36.3504, 127.3845, 10.5),
+    Region("울산광역시", 35.5384, 129.3114, 10),
+    Region("세종특별자치시", 36.4800, 127.2890, 10.5),
+    Region("경기도", 37.2752, 127.0095, 8.5),
+    Region("강원특별자치도", 37.8854, 127.7298, 8),
+    Region("충청북도", 36.6357, 127.4917, 8.5),
+    Region("충청남도", 36.6588, 126.6728, 8.5),
+    Region("전북특별자치도", 35.8202, 127.1089, 8.5),
+    Region("전라남도", 34.8161, 126.4629, 8),
+    Region("경상북도", 36.5760, 128.5056, 8),
+    Region("경상남도", 35.2383, 128.6924, 8.5),
+    Region("제주특별자치도", 33.4890, 126.4983, 9.5),
+)
+
+
+def selectable_regions(
+    datasets: Mapping[str, Any],
+    regions: tuple[Region, ...] = REGIONS,
+) -> list[Region]:
+    """지금 고를 수 있는 지역 목록.
+
+    조건: 지역에 dataset이 적혀 있고, 그 데이터셋이 읽혀 있으며, 좌표(areas)가 있다.
+    datasets는 core.published.load_all의 결과(이름 → Dataset)다.
+    좌표 파일이 없는 지역은 고를 수 없게 한다(빈 지도를 띄우지 않는다).
+    """
+    out = []
+    for r in regions:
+        if r.dataset is None:
+            continue
+        ds = datasets.get(r.dataset)
+        if ds is not None and getattr(ds, "areas", None) is not None:
+            out.append(r)
+    return out
+
+
+def render_national_overview(
+    ready: list[Region],
+    regions: tuple[Region, ...] = REGIONS,
+) -> go.Figure:
+    """전국 지도에 지역 위치를 찍는다. 예보가 있는 지역은 진하게, 없는 지역은 옅게.
+
+    점수나 예보 단계는 여기서 보여 주지 않는다. 이 지도는 어느 지역에 예보가 있는지만 알려 준다.
+    ready: selectable_regions의 결과.
+    """
+    ready_names = {r.name for r in ready}
+    groups = [
+        (HAS_FORECAST_LABEL, HAS_FORECAST_COLOR, 13, [r for r in regions if r.name in ready_names]),
+        (NO_FORECAST_LABEL, NO_FORECAST_COLOR, 10, [r for r in regions if r.name not in ready_names]),
+    ]
+    fig = go.Figure()
+    for label, color, size, members in groups:
+        if not members:
+            continue
+        fig.add_trace(
+            go.Scattermap(
+                lat=[r.lat for r in members],
+                lon=[r.lon for r in members],
+                mode="markers",
+                marker={"size": size, "color": color},
+                name=label,
+                customdata=[f"{r.name}<br>{label}" for r in members],
+                hovertemplate="%{customdata}<extra></extra>",
+            )
+        )
+    fig.update_layout(
+        map={"center": _KOREA_CENTER, "zoom": _KOREA_ZOOM},  # 배경 지도 스타일은 서울 지도와 같은 기본값
+        title="전국 예보 지역",
+        height=480,
+        margin={"r": 0, "t": 40, "l": 0, "b": 0},
+        legend_title_text="",
+        font_family="Pretendard, sans-serif",
+    )
+    return fig

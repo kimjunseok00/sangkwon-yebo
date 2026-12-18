@@ -32,8 +32,15 @@ def level_color(level: str) -> str:
 def render_area_map(
     df: pd.DataFrame,
     industry_name: str | None = None,
+    *,
+    region_name: str = "서울",
+    center: tuple[float, float] | None = None,
+    zoom: float | None = None,
 ) -> tuple[go.Figure, int]:
     """상권 중심 좌표를 예보 단계 색으로 점 지도에 그린다.
+
+    region_name, center(위도, 경도), zoom은 서울 밖 지역을 나중에 붙일 때 쓴다(ui/national_map.py).
+    넘기지 않으면 지금까지와 같은 서울 지도가 나온다.
 
     입력 df는 scores와 areas를 area_code로 합친 표여야 한다.
     필수 열: area_code, area_name, lat, lon, level,
@@ -65,10 +72,11 @@ def render_area_map(
         )
     )
 
-    title = "서울 상권 예보 지도"
+    title = f"{region_name} 상권 예보 지도"
     if industry_name:
         title += f"  |  {industry_name}"
 
+    lat0, lon0 = (_CENTER_LAT, _CENTER_LON) if center is None else center
     fig = px.scatter_map(
         plot_df,
         lat="lat",
@@ -78,8 +86,8 @@ def render_area_map(
         category_orders={"level": LEVEL_ORDER},
         hover_name="area_name",
         custom_data=["_hover"],
-        zoom=_ZOOM,
-        center={"lat": _CENTER_LAT, "lon": _CENTER_LON},
+        zoom=_ZOOM if zoom is None else zoom,
+        center={"lat": lat0, "lon": lon0},
         title=title,
         height=550,
     )
