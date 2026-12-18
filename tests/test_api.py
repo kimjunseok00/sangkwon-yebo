@@ -95,3 +95,16 @@ def test_no_keys_configured_is_503(published, tmp_path):
     app = create_app(published_dir=published, api_keys=(), log_path=tmp_path / "l.jsonl")
     with TestClient(app) as c:
         assert c.get("/v1/areas", params={"q": "a"}, headers={"X-API-Key": "any"}).status_code == 503
+
+
+def test_batch_and_usage(client):
+    area, industry = _any_cell(client)
+    h = {"X-API-Key": KEY}
+    cell = {"area_code": area, "industry_code": industry}
+    res = client.post("/v1/risk/batch", json={"cells": [cell, cell]}, headers=h)
+    assert res.status_code == 200
+    assert len(res.json()["results"]) == 2
+    assert res.json()["results"][0]["track_record"] == res.json()["track_record"]
+    assert client.get("/v1/usage", headers=h).json()["calls"] == 1
+    assert client.get("/v1/usage").status_code == 401
+    assert client.post("/v1/risk/batch", json={"cells": []}, headers=h).status_code == 422

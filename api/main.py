@@ -26,7 +26,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security, status
 from fastapi.security import APIKeyHeader
 
-from api.models import AreaHit, DatasetInfo, Evidence, Health, RiskResponse, TrackRecord
+from api.models import AreaHit, BatchRequest, DatasetInfo, Evidence, Health, RiskResponse, TrackRecord
 from api.store import Dataset, load_all
 from core import config
 
@@ -76,6 +76,7 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
         title="상권예보 API",
         version="1.0.0",
         description=(
+            "시연 순서: Authorize에서 키 입력 → /v1/areas에서 seoul, 망원 검색 → 반환된 지역 코드와 업종 코드로 /v1/risk 호출 → track_record와 caution 확인. "
             "지역 × 업종별 다음 해 폐업 위험(같은 업종 안 상대 순위)을 돌려준다. "
             "모든 응답에 과거 맞히기 성적과 주의 문구가 함께 들어 있다. " + config.CAUTION_TEXT
         ),
@@ -92,7 +93,7 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
             "key_id": _key_id(request.headers.get("X-API-Key")),
             "method": request.method,
             "path": request.url.path,
-            "query": dict(request.query_params),
+            "authenticated": getattr(request.state, "authenticated", False),
             "status": response.status_code,
             "ms": round((time.perf_counter() - start) * 1000, 1),
         }
@@ -101,12 +102,13 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         return response
 
-    def require_key(key: Annotated[str | None, Security(API_KEY_HEADER)]) -> str:
+    def require_key(request: Request, key: Annotated[str | None, Security(API_KEY_HEADER)]) -> str:
         """키가 없거나 틀리면 401. 비교는 시간 차이로 키를 추측하지 못하게 compare_digest로."""
         if not keys:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "서버에 API 키가 설정되지 않았습니다.")
         if key is None or not any(secrets.compare_digest(key, k) for k in keys):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "API 키가 없거나 올바르지 않습니다.")
+        request.state.authenticated = True
         return key
 
     def get_dataset(request: Request, dataset: str = Query("seoul", description="seoul 또는 national")) -> Dataset:
@@ -120,6 +122,7 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
         """키 없이 호출 가능. 어떤 데이터셋이 언제 만들어졌는지 보여준다."""
         datasets: dict[str, Dataset] = request.app.state.datasets
         return Health(
+            track_record={name: _track_record(ds) for name, ds in datasets.items()}, caution=config.CAUTION_TEXT,
             status="ok" if datasets else "no_data",
             datasets=[DatasetInfo(**{k: d.meta.get(k) for k in DatasetInfo.model_fields}) for d in datasets.values()],
         )
@@ -129,17 +132,20 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
         """과거 맞히기 성적 전체. 키 없이 공개한다(성적을 숨기지 않는다는 원칙)."""
         records = ds.scorecard.astype(object).where(ds.scorecard.notna(), None).to_dict(orient="records")
         return {"dataset": ds.name, "source": ds.meta.get("source"), "gate_passed": ds.meta.get("gate_passed"),
-                "results": records}
+                "results": records, "track_record": _track_record(ds), "caution": config.CAUTION_TEXT}
 
     @app.get("/v1/areas", response_model=list[AreaHit], tags=["조회"])
     def areas(ds: Annotated[Dataset, Depends(get_dataset)], _: Annotated[str, Depends(require_key)],
               q: str = Query(..., min_length=1, description="지역 이름 일부. 예: 마포, 망원")) -> list[AreaHit]:
-        return [AreaHit(**h) for h in ds.search_areas(q)]
+        return [AreaHit(**h, track_record=_track_record(ds), caution=config.CAUTION_TEXT) for h in ds.search_areas(q)]
 
     @app.get("/v1/risk", response_model=RiskResponse, tags=["조회"])
     def risk(ds: Annotated[Dataset, Depends(get_dataset)], _: Annotated[str, Depends(require_key)],
              area_code: str = Query(..., description="지역 코드(/v1/areas로 찾기)"),
              industry_code: str = Query(..., description="업종 코드")) -> RiskResponse:
+        return lookup(ds, area_code, industry_code)
+
+    def lookup(ds: Dataset, area_code: str, industry_code: str) -> RiskResponse:
         row = ds.get(area_code, industry_code)
         if row is None:
             raise HTTPException(
@@ -164,6 +170,26 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
             caution=config.CAUTION_TEXT,
             warning=SYNTHETIC_WARNING if ds.meta.get("source") == "synthetic" else None,
         )
+
+    @app.post("/v1/risk/batch", tags=["조회"])
+    def batch(body: BatchRequest, ds: Annotated[Dataset, Depends(get_dataset)],
+              _: Annotated[str, Depends(require_key)]) -> dict:
+        """최대 100건을 입력 순서대로 조회한다. 없는 칸이 포함되면 404를 반환한다."""
+        return {"results": [lookup(ds, c.area_code, c.industry_code) for c in body.cells],
+                "track_record": _track_record(ds), "caution": config.CAUTION_TEXT}
+
+    @app.get("/v1/usage", tags=["사용량"])
+    def usage(request: Request, key: Annotated[str, Depends(require_key)]) -> dict:
+        """현재 요청 직전까지 이 키로 인증된 호출 수. 배치 한 번은 한 건이다."""
+        count = 0
+        if log_path.exists():
+            with log_lock, log_path.open(encoding="utf-8") as stream:
+                for line in stream:
+                    entry = json.loads(line)
+                    if entry.get("authenticated") and entry.get("key_id") == _key_id(key):
+                        count += 1
+        return {"calls": count, "track_record": {name: _track_record(ds)
+                for name, ds in request.app.state.datasets.items()}, "caution": config.CAUTION_TEXT}
 
     return app
 

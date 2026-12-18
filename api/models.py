@@ -47,6 +47,8 @@ class RiskResponse(BaseModel):
 
 
 class AreaHit(BaseModel):
+    track_record: TrackRecord
+    caution: str
     area_code: str
     area_name: str | None
     area_type: str | None
@@ -62,5 +64,16 @@ class DatasetInfo(BaseModel):
 
 
 class Health(BaseModel):
+    track_record: dict[str, TrackRecord]
+    caution: str
     status: str
     datasets: list[DatasetInfo]
+
+
+class RiskCell(BaseModel):
+    area_code: str
+    industry_code: str
+
+
+class BatchRequest(BaseModel):
+    cells: list[RiskCell] = Field(min_length=1, max_length=100)
