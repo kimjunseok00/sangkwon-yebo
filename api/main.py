@@ -76,7 +76,7 @@ def create_app(published_dir: Path | None = None, api_keys: tuple[str, ...] | No
         title="상권예보 API",
         version="1.0.0",
         description=(
-            "시연 순서: Authorize에서 키 입력 → /v1/areas에서 seoul, 망원 검색 → 반환된 지역 코드와 업종 코드로 /v1/risk 호출 → track_record와 caution 확인. "
+            "시연 순서: Authorize에서 키 입력 → /v1/areas에서 dataset=seoul, q=망원 검색(전국판은 dataset=national, q=마포) → 같은 dataset에서 지역 코드와 업종 코드(전국판 예: 3130000, NL01)로 /v1/risk 호출 → track_record와 caution 확인. "
             "지역 × 업종별 다음 해 폐업 위험(같은 업종 안 상대 순위)을 돌려준다. "
             "모든 응답에 과거 맞히기 성적과 주의 문구가 함께 들어 있다. " + config.CAUTION_TEXT
         ),
