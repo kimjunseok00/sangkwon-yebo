@@ -44,6 +44,9 @@ class Source:
 
 
 class SeoulSource(Source):
+    #: 영역-상권 파일 이름(docs/DATA_SOURCES.md의 저장 이름). 없으면 지도만 빠지고 나머지는 만든다.
+    AREA_FILE = "area.csv"
+
     def find_inputs(self, raw_dir: Path) -> list[Path]:
         return sorted(raw_dir.glob("store_*.csv"))
 
@@ -54,7 +57,33 @@ class SeoulSource(Source):
         sales = sorted(inputs[0].parent.glob("sales_*.csv"))
         if sales:
             panel = attach_sales(panel, sales)
-        return build_dataset(panel)
+        data = build_dataset(panel)
+        # areas()가 쓰도록 원본 폴더와 상권 이름을 기억해 둔다(build() 뒤에 부르는 약속).
+        self._raw_dir = inputs[0].parent
+        self._names = data[["area_code", "area_name"]].drop_duplicates("area_code")
+        return data
+
+    def areas(self) -> pd.DataFrame | None:
+        """영역-상권 파일 → 상권 중심점(#6). 서울시가 상권마다 중심점 하나를 주므로 n_points는 1.
+
+        전국판의 n_points는 '중심점을 계산한 가게 수'다. 서울판은 계산하지 않고 공식 중심점을 그대로 쓰므로
+        1로 둔다(0이나 결측이 아니라 '점 하나'라는 뜻).
+        상권 이름은 dataset의 이름을 먼저 쓴다. 화면이 scores와 합칠 때 이름이 어긋나지 않게 하려는 것이다.
+        """
+        raw_dir = getattr(self, "_raw_dir", None)
+        if raw_dir is None:
+            return None
+        path = raw_dir / self.AREA_FILE
+        if not path.exists():
+            print(f"  [{self.name}] {path.name} 없음: 지도 좌표(areas.csv) 없이 만든다")
+            return None
+        from ingest.seoul import load_area_coords
+
+        coords = load_area_coords(path)
+        name_from_data = coords["area_code"].map(self._names.set_index("area_code")["area_name"])
+        coords["area_name"] = name_from_data.fillna(coords["area_name"])
+        coords["n_points"] = 1
+        return coords.reset_index(drop=True)
 
 
 class NationalSource(Source):
