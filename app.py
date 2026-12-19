@@ -16,13 +16,15 @@ from core import config
 from core.published import Dataset, load_all, synthetic_fallback
 from core.llm import LLMError
 from engine.ask import extract, search
+from ui import theme
 from ui.map import render_area_map
+from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
 
 LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "synthetic": "가상 데이터"}
 
-st.set_page_config(page_title="상권예보", page_icon="🗺️", layout="wide")
-st.title("상권예보 (가칭)")
-st.caption("이 동네에 이 가게를 차리면, 내년에 버틸 수 있을까? 성적을 공개하는 상권 위험 예측")
+# 이모지 아이콘은 쓰지 않는다(AGENTS.md 화면 스타일 규칙)
+st.set_page_config(page_title="상권예보", layout="wide")
+st.markdown(theme.PAGE_CSS, unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -36,64 +38,94 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 
 datasets = load_datasets(str(config.PUBLISHED_DIR))
 names = sorted(datasets, key=lambda n: ["national", "seoul", "synthetic"].index(n) if n in LABELS else 9)
-choice = st.radio("데이터", names, format_func=lambda n: LABELS.get(n, n), horizontal=True)
-ds = datasets[choice]
 
+# 데이터 선택은 옆 칸으로 옮겨 본문은 읽는 데 집중하게 한다
+with st.sidebar:
+    choice = st.radio("데이터", names, format_func=lambda n: LABELS.get(n, n))
+    st.caption("데이터를 바꾸면 성적표와 예보 표가 바뀝니다. 지도는 지역마다 정해진 데이터를 씁니다.")
+    st.caption(f"결과 만든 날: {theme.built_at_text(datasets[choice].meta.get('built_at'))}")
+ds = datasets[choice]
+base_year = int(ds.scores["base_year"].iloc[0]) if len(ds.scores) else None
+
+# 가상 데이터 경고는 화면 맨 위에 둔다(AGENTS.md 화면 문구 규칙)
 if ds.meta.get("source") == "synthetic":
     st.warning("실제 데이터가 없어 **가상 데이터**로 표시 중입니다. 숫자에 의미가 없습니다. "
                "`python -m experiments.make_all`로 실제 결과를 만드세요.")
-st.caption(f"결과 생성: {ds.meta.get('built_at')} · 칸 {ds.meta.get('n_cells'):,}개")
+
+# --- 머리 영역: 무엇을 하는 화면인지 → 기준 정보 → 예보 단계 읽는 법 → 바로가기 ---
+st.markdown(theme.masthead_html(LABELS.get(choice, choice), base_year), unsafe_allow_html=True)
+st.markdown(theme.level_legend_html(), unsafe_allow_html=True)
+st.markdown(
+    theme.nav_html([("성적표", "scorecard"), ("지도", "map"), ("예보 표", "forecast"), ("묻기", "ask")]),
+    unsafe_allow_html=True,
+)
 
 # --- 1. 성적표: 숨기지 않는다(AGENTS.md). 그래프 버전은 #4에서 ui/scorecard.py로 교체 ---
-st.subheader("1. 성적표: 과거를 얼마나 맞혔나")
+st.markdown(theme.section_html(1, "성적표: 과거를 얼마나 맞혔나",
+                               "결과가 이미 나온 해를 그 이전 자료만으로 예측해 맞춰 본 기록입니다. 못 맞힌 해도 그대로 둡니다.",
+                               anchor="scorecard"), unsafe_allow_html=True)
 st.write(ds.meta.get("gate_detail", ""))
 st.dataframe(ds.scorecard.round(3), hide_index=True)
 
-# --- 1-지도. 상권 위치를 예보 단계 색으로 표시한다 ---
+# --- 2. 지도: 전국 지도에서 예보가 있는 지역(지금은 서울)을 골라 상권을 예보 단계 색으로 표시한다 ---
 # render(ds)가 생기면 그 아래로 옮긴다(이민준 님 PR 대기)
-if ds.areas is None:
+# 위의 데이터 선택과 상관없이 지역마다 정해진 데이터셋(ui/national_map.py의 REGIONS)을 쓴다
+st.markdown(theme.section_html(2, "지도: 어디에 '주의'가 몰려 있나",
+                               "지역을 고르고 업종을 바꾸면 상권 점의 색이 예보 단계대로 바뀝니다.",
+                               anchor="map"), unsafe_allow_html=True)
+map_regions = selectable_regions(datasets)
+st.plotly_chart(render_national_overview(map_regions), width="stretch")
+st.caption(NO_FORECAST_NOTICE)
+if not map_regions:
     st.info("지도 데이터가 아직 준비되지 않았습니다. 좌표 파일(areas.csv)이 필요합니다.")
 else:
+    map_region = st.selectbox("지도 지역", map_regions, format_func=lambda r: r.name, key="map_region")
+    map_ds = datasets[map_region.dataset]
     map_industry = st.selectbox(
         "지도 업종",
-        sorted(ds.scores["industry_name"].dropna().unique()),
+        sorted(map_ds.scores["industry_name"].dropna().unique()),
         key="map_industry",
     )
-    map_scores = ds.scores[ds.scores["industry_name"] == map_industry]
-    map_df = map_scores.merge(ds.areas[["area_code", "lat", "lon"]], on="area_code", how="left")
-    fig, n_dropped = render_area_map(map_df, industry_name=map_industry)
+    map_scores = map_ds.scores[map_ds.scores["industry_name"] == map_industry]
+    map_df = map_scores.merge(map_ds.areas[["area_code", "lat", "lon"]], on="area_code", how="left")
+    fig, n_dropped = render_area_map(
+        map_df,
+        industry_name=map_industry,
+        region_name=map_region.name,
+        center=(map_region.lat, map_region.lon),
+        zoom=map_region.zoom,
+    )
     if n_dropped > 0:
         st.caption(f"좌표가 없는 상권 {n_dropped}곳은 지도에서 제외했습니다.")
-    st.plotly_chart(fig, use_container_width=True)
-    st.caption("자료: 서울시 상권분석서비스 · 과거 통계 기반 참고 정보이며 개별 점포의 성패를 보장하지 않습니다.")
+    st.plotly_chart(fig, width="stretch")
+    map_base_year = int(map_ds.scores["base_year"].iloc[0]) if len(map_ds.scores) else None
+    st.caption(theme.source_text(map_region.dataset, map_base_year, extra=config.CAUTION_TEXT))
 
-# --- 2. 다음 해 위험: 미리 계산된 점수만 보여 준다 ---
+# --- 3. 다음 해 예보: 미리 계산된 값만 보여 준다. 점수(score) 숫자는 보여 주지 않는다 ---
 scores = ds.scores
-base_year = int(scores["base_year"].iloc[0])
-st.subheader(f"2. {base_year + 1}년 예보: 같은 업종 안에서 폐업이 몰릴 가능성이 높은 곳")
+target_text = f"{base_year + 1}년" if base_year is not None else "다음 해"
+st.markdown(theme.section_html(3, f"{target_text} 예보: 같은 업종 안에서 폐업이 몰릴 가능성이 높은 곳",
+                               "업종을 고르면 그 업종 안에서 순위가 높은 15곳을 보여 줍니다.",
+                               anchor="forecast"), unsafe_allow_html=True)
 industry = st.selectbox("업종", sorted(scores["industry_name"].dropna().unique()))
-view = scores[scores["industry_name"] == industry].sort_values("rank_in_industry")
-view = view.assign(rank_text=view["rank_in_industry"].astype(str) + " / " + view["n_in_industry"].astype(str))
-st.dataframe(
-    view[["area_name", "level", "rank_text", "close_rate", "close_rate_3y", "stores_avg"]].head(15).round(3),
-    hide_index=True,
-    column_config={
-        "area_name": "지역", "level": "예보 단계", "rank_text": "업종 내 순위",
-        "close_rate": f"{base_year}년 폐업률", "close_rate_3y": "3년 평균 폐업률", "stores_avg": "평균 점포 수",
-    },
-)
+
+# '주의' 예보 옆에는 지난 적중률과 무작위 기준을 함께 둔다(AGENTS.md 화면 문구 규칙)
 hit = ds.meta.get("caution_hit_rate", {})
 if hit:
-    last = hit[max(hit, key=int)]
-    if last.get("hit_rate") is not None:
-        st.caption(f"지난 시험({max(hit, key=int)}년 예보)에서 '주의'로 예보한 곳 중 "
-                   f"{last['hit_rate']:.0%}가 실제로 다음 해 같은 업종 상위 25%였습니다 "
-                   f"(아무 곳이나 골랐다면 {last['base_rate']:.0%}).")
-st.caption(f"{base_year}년 말까지의 데이터로 {base_year + 1}년을 예측한 값입니다. {config.CAUTION_TEXT}")
+    last_year = max(hit, key=int)
+    last = hit[last_year]
+    if last.get("hit_rate") is not None and last.get("base_rate") is not None:
+        st.markdown(theme.caution_hit_html(int(last_year), last["hit_rate"], last["base_rate"]),
+                    unsafe_allow_html=True)
+
+view = scores[scores["industry_name"] == industry].sort_values("rank_in_industry").head(15)
+st.dataframe(theme.forecast_table(view), hide_index=True, width="stretch")
+st.caption(theme.source_text(choice, base_year, extra=config.CAUTION_TEXT))
 
 # 검색 결과는 선택한 데이터셋의 예보 표에서 가져온다.
 
-st.subheader("자연어로 묻기")
+st.markdown(theme.section_html(4, "자연어로 묻기", "지역과 업종을 넣어 물으면 위 예보 표에서 찾아 보여 줍니다.",
+                               anchor="ask"), unsafe_allow_html=True)
 with st.form(f"ask-{choice}"):
     question = st.text_input("지역과 업종을 포함한 질문", placeholder="마포구에서 치킨집 덜 위험한 곳 알려줘",
                              max_chars=300)
