@@ -22,7 +22,8 @@
 `main`에 병합되면 배포 화면이 자동으로 다시 뜬다.
 
 ## 처음 배포하는 순서 (사람이 할 일, 10분)
-배포하는 사람은 저장소 **관리자(admin) 권한**이 있어야 한다. 준석이 직접 하거나, 저장소 Settings → Collaborators에서 배포할 사람을 Admin으로 바꾼다.
+배포하는 사람은 저장소 **관리자(admin) 권한**이 있어야 한다. 이 저장소는 개인 계정(kimjunseok00) 소유라 협업자에게 Admin을 줄 수 없고(개인 저장소는 소유자·협업자 두 단계뿐), **소유자인 준석이 직접 배포**한다.
+팀원이 배포해야 한다면 저장소를 GitHub 조직(Organization)으로 옮긴 뒤 그 팀원에게 Admin 역할을 준다.
 
 1. `published/seoul/` 4개 파일이 `main`에 올라가 있는지 확인한다.
 2. https://share.streamlit.io 에 GitHub 계정으로 로그인한다(처음이면 GitHub 연결 허용).
