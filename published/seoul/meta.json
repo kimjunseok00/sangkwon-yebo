@@ -1,0 +1,43 @@
+{
+  "name": "seoul",
+  "source": "real",
+  "built_at": "2026-11-28T08:20:53+00:00",
+  "base_year": 2025,
+  "n_cells": 4383,
+  "gate_passed": true,
+  "gate_detail": "모델 AUC가 더 나은 기준선보다 0.02 이상 높은 연도: 3/3 (필요 2)",
+  "gate_gain_per_year": {
+    "2022": 0.0542,
+    "2023": 0.0252,
+    "2024": 0.0628
+  },
+  "caution_hit_rate": {
+    "2022": {
+      "n_caution": 1063,
+      "hit_rate": 0.3659,
+      "base_rate": 0.2534
+    },
+    "2023": {
+      "n_caution": 1078,
+      "hit_rate": 0.3905,
+      "base_rate": 0.2533
+    },
+    "2024": {
+      "n_caution": 1063,
+      "hit_rate": 0.4045,
+      "base_rate": 0.2527
+    }
+  },
+  "n_labeled_by_year": {
+    "2021": 4134,
+    "2022": 4239,
+    "2023": 4299,
+    "2024": 4230
+  },
+  "has_areas": false,
+  "test_years": [
+    2022,
+    2023,
+    2024
+  ]
+}
