@@ -49,5 +49,33 @@ CAUTION_TEXT: str = "과거 통계 기반 참고 정보이며, 개별 점포의 
 # --- 금융기관용 API ---
 # 쉼표로 구분한 키 목록. 키는 .env나 배포 서비스의 비밀 설정에만 둔다(코드·저장소에 쓰지 않는다).
 API_KEYS: tuple[str, ...] = tuple(k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip())
-PUBLISHED_DIR: Path = Path(os.getenv("PUBLISHED_DIR", str(PROCESSED_DIR / "published")))
+
+
+# --- 결과 파일 위치 ---
+# 저장소 루트의 published/는 발표·배포용 결과 사본이다. data/processed/는 .gitignore라 배포 서버에 없으므로
+# Streamlit Community Cloud 같은 곳에서는 published/를 읽는다(docs/DEPLOY.md).
+
+
+def resolve_published_dir(env_value: str | None, root: Path = ROOT) -> Path:
+    """화면·API가 읽을 결과 폴더를 정한다.
+
+    입력: 환경 변수 PUBLISHED_DIR 값(없으면 None), 저장소 루트.
+    출력: 결과 폴더 경로. 우선순위는 아래와 같다.
+      1. PUBLISHED_DIR가 있으면 그 값. 상대 경로는 실행 위치가 아니라 저장소 루트 기준으로 푼다
+         (배포 서버마다 실행 위치가 달라도 같은 폴더를 가리키게 하려고).
+      2. 로컬에서 make_all로 만든 data/processed/published/가 있으면 그것(가장 최근 결과이므로).
+      3. 저장소에 올린 published/가 있으면 그것(배포 서버는 여기로 온다).
+      4. 둘 다 없으면 data/processed/published/(없는 폴더 → 화면이 가상 데이터로 대신 보여 주고 경고).
+    """
+    if env_value:
+        path = Path(env_value)
+        return path if path.is_absolute() else root / path
+    local = root / "data" / "processed" / "published"
+    deployed = root / "published"
+    if local.exists() or not deployed.exists():
+        return local
+    return deployed
+
+
+PUBLISHED_DIR: Path = resolve_published_dir(os.getenv("PUBLISHED_DIR"))
 API_LOG_PATH: Path = Path(os.getenv("API_LOG_PATH", str(ROOT / "logs" / "api_calls.jsonl")))
