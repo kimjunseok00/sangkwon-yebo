@@ -5,6 +5,9 @@
 읽으므로 화면과 API의 숫자가 항상 같다. 결과 파일이 없으면 가상 데이터로 만들어 보여 주고 경고한다.
 
 지도(이슈 #6), 후보지 비교(#9), 설명(#8)은 이 위에 붙인다. 성적표 그래프는 ui/scorecard.py(#4, 이민준).
+
+서울판만 보여 준다(12/18, #21). 전국판은 서울 교차 확인(#20 C3)이 불통과라 제품에서 뺐으므로,
+published/national/ 이 있어도 화면에 나오지 않는다. API는 dataset 인자로 따로 고른다.
 """
 
 import tempfile
@@ -19,8 +22,11 @@ from engine.ask import extract, search
 from ui import compare, theme
 from ui.map import render_area_map
 from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
+from ui.scorecard import render_scorecard
 
-LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "synthetic": "가상 데이터"}
+LABELS = {"seoul": "서울판 (상권 단위)", "synthetic": "가상 데이터"}
+# 화면에서 숨기는 데이터셋. 전국판은 #20 C3 불통과(Spearman -0.094, 기준 0.5)로 제품에서 뺐다(12/14).
+HIDDEN = {"national"}
 
 # 이모지 아이콘은 쓰지 않는다(AGENTS.md 화면 스타일 규칙)
 st.set_page_config(page_title="상권예보", layout="wide")
@@ -37,12 +43,21 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 
 
 datasets = load_datasets(str(config.PUBLISHED_DIR))
-names = sorted(datasets, key=lambda n: ["national", "seoul", "synthetic"].index(n) if n in LABELS else 9)
+# 서울판이 가장 앞, 숨길 데이터셋은 뺀다. 전국판 결과만 있는 폴더면 보여 줄 것이 없으므로 이유를 알리고 멈춘다.
+names = sorted((n for n in datasets if n not in HIDDEN),
+               key=lambda n: ["seoul", "synthetic"].index(n) if n in LABELS else 9)
+if not names:
+    st.error("화면에 보여 줄 서울판 결과가 없습니다. `python -m experiments.make_all --only seoul`로 만드세요.")
+    st.stop()
 
-# 데이터 선택은 옆 칸으로 옮겨 본문은 읽는 데 집중하게 한다
+# 데이터 선택은 옆 칸으로 옮겨 본문은 읽는 데 집중하게 한다. 고를 것이 하나뿐이면 이름만 적는다
 with st.sidebar:
-    choice = st.radio("데이터", names, format_func=lambda n: LABELS.get(n, n))
-    st.caption("데이터를 바꾸면 성적표와 예보 표가 바뀝니다. 지도는 지역마다 정해진 데이터를 씁니다.")
+    if len(names) > 1:
+        choice = st.radio("데이터", names, format_func=lambda n: LABELS.get(n, n))
+        st.caption("데이터를 바꾸면 성적표와 예보 표가 바뀝니다. 지도는 지역마다 정해진 데이터를 씁니다.")
+    else:
+        choice = names[0]
+        st.caption(LABELS.get(choice, choice))
     st.caption(f"결과 만든 날: {theme.built_at_text(datasets[choice].meta.get('built_at'))}")
 ds = datasets[choice]
 base_year = int(ds.scores["base_year"].iloc[0]) if len(ds.scores) else None
@@ -61,15 +76,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 1. 성적표: 숨기지 않는다(AGENTS.md). 그래프 버전은 #4에서 ui/scorecard.py로 교체 ---
-st.markdown(theme.section_html(1, "성적표: 과거를 얼마나 맞혔나",
-                               "결과가 이미 나온 해를 그 이전 자료만으로 예측해 맞춰 본 기록입니다. 못 맞힌 해도 그대로 둡니다.",
-                               anchor="scorecard"), unsafe_allow_html=True)
-st.write(ds.meta.get("gate_detail", ""))
-st.dataframe(ds.scorecard.round(3), hide_index=True)
+# --- 1. 성적표: 숨기지 않는다(AGENTS.md). 제목과 그래프는 ui/scorecard.py(#4, 이민준)가 그린다 ---
+st.markdown(theme.section_html(1, "", anchor="scorecard"), unsafe_allow_html=True)
+render_scorecard(ds)
 
 # --- 2. 지도: 전국 지도에서 예보가 있는 지역(지금은 서울)을 골라 상권을 예보 단계 색으로 표시한다 ---
-# render(ds)가 생기면 그 아래로 옮긴다(이민준 님 PR 대기)
 # 위의 데이터 선택과 상관없이 지역마다 정해진 데이터셋(ui/national_map.py의 REGIONS)을 쓴다
 st.markdown(theme.section_html(2, "지도: 어디에 '주의'가 몰려 있나",
                                "지역을 고르고 업종을 바꾸면 상권 점의 색이 예보 단계대로 바뀝니다.",

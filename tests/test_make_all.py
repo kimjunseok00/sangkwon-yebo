@@ -85,13 +85,15 @@ def test_missing_source_is_skipped(tmp_path):
 
 
 def test_app_reads_published_files(built, monkeypatch):
-    """화면이 실험을 다시 돌리지 않고 published/를 읽어 서울판·전국판을 모두 띄운다."""
+    """화면이 실험을 다시 돌리지 않고 published/를 읽어 띄운다. 전국판은 있어도 숨긴다(#21)."""
     processed, _ = built
     monkeypatch.setattr(config, "PUBLISHED_DIR", processed / "published")
     at = AppTest.from_file(str(APP), default_timeout=60).run()
     assert not at.exception
     assert not at.warning  # 실제 결과이므로 가상 데이터 경고가 없어야 한다
-    assert set(at.radio[0].options) == {"전국판 (시군구 단위)", "서울판 (상권 단위)"}
+    assert not at.radio  # 서울판 하나만 남으므로 선택 버튼이 없다
+    assert any("서울판 (상권 단위)" in c.value for c in at.caption)
+    assert not any("전국판" in c.value for c in at.caption)
     assert any(config.CAUTION_TEXT in c.value for c in at.caption)
 
 
