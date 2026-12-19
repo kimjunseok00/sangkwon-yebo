@@ -5,6 +5,9 @@
 읽으므로 화면과 API의 숫자가 항상 같다. 결과 파일이 없으면 가상 데이터로 만들어 보여 주고 경고한다.
 
 지도(이슈 #6), 후보지 비교(#9), 설명(#8)은 이 위에 붙인다. 성적표 그래프는 ui/scorecard.py(#4, 이민준).
+
+서울판만 보여 준다(12/18, #21). 전국판은 서울 교차 확인(#20 C3)이 불통과라 제품에서 뺐으므로,
+published/national/ 이 있어도 화면에 나오지 않는다. API는 dataset 인자로 따로 고른다.
 """
 
 import tempfile
@@ -18,13 +21,25 @@ from core.llm import LLMError
 from engine.ask import extract, search
 from ui import theme
 from ui.map import render_area_map
+<<<<<<< HEAD
 from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
+=======
+from ui.scorecard import render_scorecard
+>>>>>>> 24592221d54df5b71655ea122968026f39f7db5d
 
-LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "synthetic": "가상 데이터"}
+LABELS = {"seoul": "서울판 (상권 단위)", "synthetic": "가상 데이터"}
+# 화면에서 숨기는 데이터셋. 전국판은 #20 C3 불통과(Spearman -0.094, 기준 0.5)로 제품에서 뺐다(12/14).
+HIDDEN = {"national"}
 
+<<<<<<< HEAD
 # 이모지 아이콘은 쓰지 않는다(AGENTS.md 화면 스타일 규칙)
 st.set_page_config(page_title="상권예보", layout="wide")
 st.markdown(theme.PAGE_CSS, unsafe_allow_html=True)
+=======
+st.set_page_config(page_title="상권예보", layout="wide")  # 이모지 아이콘 금지(AGENTS.md)
+st.title("상권예보 (가칭)")
+st.caption("이 동네에 이 가게를 차리면, 내년에 버틸 수 있을까? 성적을 공개하는 상권 위험 예측")
+>>>>>>> 24592221d54df5b71655ea122968026f39f7db5d
 
 
 @st.cache_resource
@@ -37,7 +52,22 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 
 
 datasets = load_datasets(str(config.PUBLISHED_DIR))
+<<<<<<< HEAD
 names = sorted(datasets, key=lambda n: ["national", "seoul", "synthetic"].index(n) if n in LABELS else 9)
+=======
+# 서울판이 가장 앞, 숨길 데이터셋은 뺀다. 전국판 결과만 있는 폴더면 보여 줄 것이 없으므로 이유를 알리고 멈춘다.
+names = sorted((n for n in datasets if n not in HIDDEN),
+               key=lambda n: ["seoul", "synthetic"].index(n) if n in LABELS else 9)
+if not names:
+    st.error("화면에 보여 줄 서울판 결과가 없습니다. `python -m experiments.make_all --only seoul`로 만드세요.")
+    st.stop()
+if len(names) > 1:
+    choice = st.radio("데이터", names, format_func=lambda n: LABELS.get(n, n), horizontal=True)
+else:
+    choice = names[0]
+    st.caption(LABELS.get(choice, choice))
+ds = datasets[choice]
+>>>>>>> 24592221d54df5b71655ea122968026f39f7db5d
 
 # 데이터 선택은 옆 칸으로 옮겨 본문은 읽는 데 집중하게 한다
 with st.sidebar:
@@ -60,6 +90,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+<<<<<<< HEAD
 # --- 1. 성적표: 숨기지 않는다(AGENTS.md). 그래프 버전은 #4에서 ui/scorecard.py로 교체 ---
 st.markdown(theme.section_html(1, "성적표: 과거를 얼마나 맞혔나",
                                "결과가 이미 나온 해를 그 이전 자료만으로 예측해 맞춰 본 기록입니다. 못 맞힌 해도 그대로 둡니다.",
@@ -77,6 +108,11 @@ map_regions = selectable_regions(datasets)
 st.plotly_chart(render_national_overview(map_regions), width="stretch")
 st.caption(NO_FORECAST_NOTICE)
 if not map_regions:
+=======
+render_scorecard(ds)
+
+if ds.areas is None:
+>>>>>>> 24592221d54df5b71655ea122968026f39f7db5d
     st.info("지도 데이터가 아직 준비되지 않았습니다. 좌표 파일(areas.csv)이 필요합니다.")
 else:
     map_region = st.selectbox("지도 지역", map_regions, format_func=lambda r: r.name, key="map_region")
