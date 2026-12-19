@@ -18,6 +18,9 @@ LEVEL_COLORS: dict[str, str] = {
 # 범례가 평이 → 관심 → 주의 순서로 나오게 고정
 LEVEL_ORDER = ["평이", "관심", "주의"]
 
+# 배경 지도: 흑백에 가까운 밝은 지도. 단계 색 3개만 눈에 띄게 한다(AGENTS.md)
+MAP_STYLE = "carto-positron"
+
 # 서울 시청 근처
 _CENTER_LAT = 37.5665
 _CENTER_LON = 126.9780
@@ -32,8 +35,15 @@ def level_color(level: str) -> str:
 def render_area_map(
     df: pd.DataFrame,
     industry_name: str | None = None,
+    *,
+    region_name: str = "서울",
+    center: tuple[float, float] | None = None,
+    zoom: float | None = None,
 ) -> tuple[go.Figure, int]:
     """상권 중심 좌표를 예보 단계 색으로 점 지도에 그린다.
+
+    region_name, center(위도, 경도), zoom은 서울 밖 지역을 나중에 붙일 때 쓴다(ui/national_map.py).
+    넘기지 않으면 지금까지와 같은 서울 지도가 나온다.
 
     입력 df는 scores와 areas를 area_code로 합친 표여야 한다.
     필수 열: area_code, area_name, lat, lon, level,
@@ -65,10 +75,11 @@ def render_area_map(
         )
     )
 
-    title = "서울 상권 예보 지도"
+    title = f"{region_name} 상권 예보 지도"
     if industry_name:
         title += f"  |  {industry_name}"
 
+    lat0, lon0 = (_CENTER_LAT, _CENTER_LON) if center is None else center
     fig = px.scatter_map(
         plot_df,
         lat="lat",
@@ -78,16 +89,24 @@ def render_area_map(
         category_orders={"level": LEVEL_ORDER},
         hover_name="area_name",
         custom_data=["_hover"],
-        zoom=_ZOOM,
-        center={"lat": _CENTER_LAT, "lon": _CENTER_LON},
+        zoom=_ZOOM if zoom is None else zoom,
+        center={"lat": lat0, "lon": lon0},
         title=title,
         height=550,
     )
-    # hover 내용을 _hover 열로 교체한다
-    fig.update_traces(hovertemplate="%{customdata[0]}<extra></extra>")
+    # hover 내용을 _hover 열로 교체한다. 점은 조금 키우고 살짝 비치게 해 겹친 상권도 보이게 한다
+    fig.update_traces(
+        hovertemplate="%{customdata[0]}<extra></extra>",
+        marker={"size": 11, "opacity": 0.85},
+    )
     fig.update_layout(
-        margin={"r": 0, "t": 40, "l": 0, "b": 0},
-        legend_title_text="예보 단계",
+        map_style=MAP_STYLE,
+        margin={"r": 0, "t": 48, "l": 0, "b": 0},
+        title={"x": 0, "xanchor": "left", "font": {"size": 16, "color": "#202124"}},
+        # 범례는 지도 위에 평이 → 관심 → 주의 순서로 가로로 둔다
+        legend={"orientation": "h", "x": 1, "xanchor": "right", "y": 1.0, "yanchor": "bottom",
+                "title": {"text": "예보 단계  "}, "font": {"size": 13}},
         font_family="Pretendard, sans-serif",
+        hoverlabel={"bgcolor": "#FFFFFF", "font_family": "Pretendard, sans-serif"},
     )
     return fig, n_dropped

@@ -1,0 +1,7 @@
+# 화면 기본 테마. 흰 바탕에 파란 포인트 한 가지(ui/theme.py의 ACCENT와 같은 값)
+[theme]
+base = "light"
+primaryColor = "#1D4ED8"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6FC"
+textColor = "#1F2328"
