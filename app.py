@@ -20,6 +20,7 @@ from core.published import Dataset, load_all, synthetic_fallback
 from core.llm import LLMError
 from engine.ask import extract, search
 from ui.map import render_area_map
+from ui.scorecard import render_scorecard
 
 LABELS = {"seoul": "서울판 (상권 단위)", "synthetic": "가상 데이터"}
 # 화면에서 숨기는 데이터셋. 전국판은 #20 C3 불통과(Spearman -0.094, 기준 0.5)로 제품에서 뺐다(12/14).
@@ -58,13 +59,8 @@ if ds.meta.get("source") == "synthetic":
                "`python -m experiments.make_all`로 실제 결과를 만드세요.")
 st.caption(f"결과 생성: {ds.meta.get('built_at')} · 칸 {ds.meta.get('n_cells'):,}개")
 
-# --- 1. 성적표: 숨기지 않는다(AGENTS.md). 그래프 버전은 #4에서 ui/scorecard.py로 교체 ---
-st.subheader("1. 성적표: 과거를 얼마나 맞혔나")
-st.write(ds.meta.get("gate_detail", ""))
-st.dataframe(ds.scorecard.round(3), hide_index=True)
+render_scorecard(ds)
 
-# --- 1-지도. 상권 위치를 예보 단계 색으로 표시한다 ---
-# render(ds)가 생기면 그 아래로 옮긴다(이민준 님 PR 대기)
 if ds.areas is None:
     st.info("지도 데이터가 아직 준비되지 않았습니다. 좌표 파일(areas.csv)이 필요합니다.")
 else:
