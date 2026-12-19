@@ -4,7 +4,7 @@
 화면은 실험이나 모델 학습을 직접 돌리지 않는다. API(api/)와 같은 파일을 같은 모듈(core/published.py)로
 읽으므로 화면과 API의 숫자가 항상 같다. 결과 파일이 없으면 가상 데이터로 만들어 보여 주고 경고한다.
 
-지도(이슈 #6), 후보지 비교(#9), 설명(#8)은 이 위에 붙인다. 성적표 그래프는 ui/scorecard.py(#4, 이민준).
+지도(이슈 #6), 후보지 비교(#9), 설명(#8)은 이 위에 붙인다. 출처·한계 안내(#19)는 맨 아래. 성적표 그래프는 ui/scorecard.py(#4, 이민준).
 
 서울판만 보여 준다(12/18, #21). 전국판은 서울 교차 확인(#20 C3)이 불통과라 제품에서 뺐으므로,
 published/national/ 이 있어도 화면에 나오지 않는다. API는 dataset 인자로 따로 고른다.
@@ -19,7 +19,7 @@ from core import config
 from core.published import Dataset, load_all, synthetic_fallback
 from core.llm import LLMError
 from engine.ask import extract, search
-from ui import compare, theme
+from ui import about, compare, theme
 from ui.map import render_area_map
 from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
 from ui.scorecard import render_scorecard
@@ -72,7 +72,7 @@ st.markdown(theme.masthead_html(LABELS.get(choice, choice), base_year), unsafe_a
 st.markdown(theme.level_legend_html(), unsafe_allow_html=True)
 st.markdown(
     theme.nav_html([("성적표", "scorecard"), ("지도", "map"), ("예보 표", "forecast"), ("묻기", "ask"),
-                    ("후보지 비교", "compare")]),
+                    ("후보지 비교", "compare"), ("출처·한계", "about")]),
     unsafe_allow_html=True,
 )
 
@@ -194,3 +194,11 @@ else:
         col.markdown(compare.card_html(row, cmp_labels[row["area_code"]], trend, store_line), unsafe_allow_html=True)
     st.plotly_chart(compare.trend_figure(trend, cmp_labels, cmp_industry), width="stretch")
     st.caption(theme.source_text(choice, base_year, extra=config.CAUTION_TEXT))
+
+# --- 6. 출처·한계 안내(#19): 발표 질의응답용. 문구 원본은 docs/ABOUT.md(팀장), 옮긴 문구는 ui/about.py ---
+# 결과 만든 날, 기준 연도, '주의' 적중률은 위 예보 표와 같은 데이터(ds)의 meta.json에서 읽는다
+st.markdown(theme.section_html(6, "출처와 한계: 데이터는 어디서 왔고, 얼마나 맞나요",
+                               "데이터 출처, 예보 단계의 뜻, 지난 성적, 이 예보로 알 수 없는 것을 한 곳에 모았습니다.",
+                               anchor="about"), unsafe_allow_html=True)
+st.markdown(about.ABOUT_CSS, unsafe_allow_html=True)
+st.markdown(about.about_html(ds.meta), unsafe_allow_html=True)
