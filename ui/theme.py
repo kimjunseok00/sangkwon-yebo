@@ -21,6 +21,10 @@ from pandas.io.formats.style import Styler
 from ui.map import LEVEL_COLORS, LEVEL_ORDER
 
 INK = "#202124"  # 관심(노랑) 칸 위 글자. 나머지 글자색은 밝은 화면과 어두운 화면을 따라간다
+# 화면 포인트 색. 단계 색(회색, 노랑, 주황)과 헷갈리지 않는 파랑 한 가지만 제목, 번호, 바로가기에 쓴다.
+# 예보 단계나 위험을 나타내는 데는 쓰지 않는다. .streamlit/config.toml의 primaryColor와 같은 값
+ACCENT = "#1D4ED8"
+ACCENT_SOFT = "#F3F6FC"  # 머리 영역 바탕. 사이드바 바탕(secondaryBackgroundColor)과 같은 값
 
 # 단계 색 위에 올릴 글자색. 노랑 위 흰 글자는 잘 안 읽혀서 관심만 검정
 LEVEL_TEXT_COLORS: dict[str, str] = {"평이": "#FFFFFF", "관심": INK, "주의": "#FFFFFF"}
@@ -48,18 +52,22 @@ PAGE_CSS = f"""
 html, body, [class*="st-"], .stMarkdown, .stDataFrame, button, input, select, textarea {{
   font-family: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 }}
+/* Streamlit 아이콘(사이드바 접기 버튼 등)은 아이콘 서체를 그대로 쓴다. 안 그러면 "keyboard_double..." 같은 글자로 보인다 */
+[data-testid="stIconMaterial"], .material-symbols-rounded {{
+  font-family: 'Material Symbols Rounded' !important;
+}}
 .block-container {{ padding-top: 2.2rem; max-width: 1180px; }}
 #MainMenu, footer {{ visibility: hidden; }}
 h2, h3 {{ letter-spacing: -0.01em; }}
 
 /* 머리 영역: 신문 1면처럼 이름표 → 제목 → 한 줄 질문 → 굵은 선 */
-.sy-mast {{ border-bottom: 3px solid currentColor; padding-bottom: 14px; margin-bottom: 14px; }}
-.sy-eyebrow {{ font-size: 13px; font-weight: 600; color: inherit; opacity: 0.68; letter-spacing: 0.08em; }}
+.sy-mast {{ background: {ACCENT_SOFT}; border-top: 4px solid {ACCENT}; padding: 18px 22px 16px; margin-bottom: 22px; }}
+.sy-eyebrow {{ font-size: 13px; font-weight: 700; color: {ACCENT}; letter-spacing: 0.08em; }}
 .sy-title {{ font-size: 44px; font-weight: 800; color: inherit; line-height: 1.15; margin: 4px 0 6px; }}
 .sy-lede {{ font-size: 18px; color: inherit; margin: 0; }}
 
 /* 기준 정보 줄: 데이터 · 기준 · 예보 대상 */
-.sy-facts {{ display: flex; flex-wrap: wrap; gap: 0; margin: 0 0 18px; font-size: 14px; }}
+.sy-facts {{ display: flex; flex-wrap: wrap; gap: 0; margin: 16px 0 0; font-size: 14px; }}
 .sy-fact {{ padding: 0 16px; border-left: 1px solid rgba(128, 128, 128, 0.35); }}
 .sy-fact:first-child {{ padding-left: 0; border-left: none; }}
 .sy-fact b {{ display: block; font-size: 12px; font-weight: 500; color: inherit; opacity: 0.68; }}
@@ -73,14 +81,14 @@ h2, h3 {{ letter-spacing: -0.01em; }}
 .sy-level-desc {{ font-size: 13px; color: inherit; opacity: 0.68; line-height: 1.45; }}
 
 /* 바로가기 */
-.sy-nav {{ font-size: 14px; color: inherit; opacity: 0.68; margin: 6px 0 4px; }}
-.sy-nav a {{ color: inherit; text-decoration: none; border-bottom: 1px solid rgba(128, 128, 128, 0.35); margin-right: 18px; }}
-.sy-nav a:hover {{ border-bottom-color: currentColor; }}
+.sy-nav {{ font-size: 14px; color: #5F6368; margin: 10px 0 4px; }}
+.sy-nav a {{ color: {ACCENT}; font-weight: 600; text-decoration: none; border-bottom: 1px solid transparent; margin-right: 18px; }}
+.sy-nav a:hover {{ border-bottom-color: {ACCENT}; }}
 
 /* 섹션 구분 */
 .sy-section {{ border-top: 1px solid rgba(128, 128, 128, 0.35); margin: 36px 0 6px; padding-top: 18px; }}
-.sy-section-no {{ font-size: 13px; font-weight: 700; color: inherit; opacity: 0.68; letter-spacing: 0.08em; }}
-.sy-section-title {{ font-size: 24px; font-weight: 700; color: inherit; margin: 2px 0 4px; }}
+.sy-section-no {{ display: inline-block; font-size: 13px; font-weight: 700; color: {ACCENT}; letter-spacing: 0.08em; border-bottom: 2px solid {ACCENT}; padding-bottom: 2px; }}
+.sy-section-title {{ font-size: 24px; font-weight: 700; color: inherit; margin: 6px 0 4px; }}
 .sy-section-sub {{ font-size: 15px; color: inherit; opacity: 0.68; margin: 0; }}
 
 
@@ -129,8 +137,8 @@ def masthead_html(dataset_label: str, base_year: int | None) -> str:
         '<div class="sy-title">상권예보</div>'
         '<p class="sy-lede">이 동네에 이 가게를 차리면, 내년에 버틸 수 있을까요? '
         "같은 업종 안에서 폐업이 몰릴 곳을 미리 알려 드리고, 그 예보가 얼마나 맞았는지도 함께 공개합니다.</p>"
-        "</div>"
         f'<div class="sy-facts">{facts_html}</div>'
+        "</div>"
     )
 
 

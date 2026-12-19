@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 
 from ui.map import LEVEL_COLORS, render_area_map
 from ui.national_map import (
+    DEFAULT_ZOOM,
     HAS_FORECAST_COLOR,
     HAS_FORECAST_LABEL,
     NO_FORECAST_COLOR,
@@ -134,3 +135,13 @@ def test_area_map_default_is_still_seoul():
     fig, _ = render_area_map(pd.DataFrame([row]))
     assert fig.layout.title.text == "서울 상권 예보 지도"
     assert fig.layout.map.center.lat == 37.5665
+
+
+def test_overview_opens_zoomed_on_seoul_but_keeps_all_regions():
+    # 처음 화면은 서울 수도권 확대. 그래도 전국 지도라 17개 시도 점은 모두 남아 있다
+    fig = render_national_overview(selectable_regions({"seoul": _ds(_AREAS)}))
+    assert fig.layout.map.zoom == DEFAULT_ZOOM
+    assert 37.4 < fig.layout.map.center.lat < 37.7
+    assert 126.8 < fig.layout.map.center.lon < 127.1
+    assert 9 <= fig.layout.map.zoom <= 10
+    assert sum(len(t.lat) for t in fig.data) == len(REGIONS)

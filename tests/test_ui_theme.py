@@ -100,3 +100,24 @@ def test_built_at_text_is_readable_and_never_invents_a_date():
     assert theme.built_at_text("2026-12-18T12:28:56+00:00") == "2026년 12월 18일"
     assert theme.built_at_text(None) == "기록 없음"
     assert theme.built_at_text("알 수 없음") == "알 수 없음"
+
+
+def test_accent_is_one_blue_apart_from_level_colors():
+    # 포인트 파랑은 단계 색과 겹치지 않고, 단계 표시(범례, 표 칸)에는 쓰지 않는다
+    assert theme.ACCENT not in LEVEL_COLORS.values()
+    assert theme.ACCENT in theme.PAGE_CSS
+    assert theme.ACCENT not in theme.level_legend_html()
+
+
+def test_icon_font_is_not_overridden():
+    # 사이드바 접기 버튼 아이콘이 글자("keyboard_double...")로 보이지 않게 아이콘 서체를 되돌린다
+    assert "Material Symbols Rounded" in theme.PAGE_CSS
+
+
+def test_streamlit_theme_matches_accent():
+    from pathlib import Path
+    import tomllib
+    cfg = tomllib.loads((Path(__file__).resolve().parents[1] / ".streamlit" / "config.toml").read_text())
+    assert cfg["theme"]["base"] == "light"
+    assert cfg["theme"]["primaryColor"] == theme.ACCENT
+    assert cfg["theme"]["secondaryBackgroundColor"] == theme.ACCENT_SOFT

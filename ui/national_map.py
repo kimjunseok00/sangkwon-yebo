@@ -30,9 +30,10 @@ NO_FORECAST_LABEL = "예보 없음"
 
 NO_FORECAST_NOTICE = "서울 밖 지역은 아직 예보가 없어 위치만 표시했습니다."
 
-# 대한민국 전체가 한 화면에 들어오는 중심과 확대 수준(제주까지 보이게 조금 남쪽으로)
-_KOREA_CENTER = {"lat": 36.0, "lon": 127.8}
-_KOREA_ZOOM = 5.6
+# 처음 열 때는 예보가 있는 서울 쪽을 확대해 보여 준다(파주부터 성남까지, 인천부터 하남까지).
+# 지도는 그대로 전국 지도라서 축소하면 다른 시도 위치도 보인다.
+DEFAULT_CENTER = {"lat": 37.58, "lon": 126.95}
+DEFAULT_ZOOM = 9.3
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,7 @@ def render_national_overview(
             )
         )
     fig.update_layout(
-        map={"center": _KOREA_CENTER, "zoom": _KOREA_ZOOM, "style": MAP_STYLE},  # 서울 지도와 같은 배경
+        map={"center": DEFAULT_CENTER, "zoom": DEFAULT_ZOOM, "style": MAP_STYLE},  # 서울 지도와 같은 배경
         title={"text": "전국 예보 지역", "x": 0, "xanchor": "left", "font": {"size": 16, "color": "#202124"}},
         height=480,
         margin={"r": 0, "t": 48, "l": 0, "b": 0},
