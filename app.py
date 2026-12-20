@@ -96,12 +96,16 @@ st.caption(NO_FORECAST_NOTICE)
 if not map_regions:
     st.info("지도 데이터가 아직 준비되지 않았습니다. 좌표 파일(areas.csv)이 필요합니다.")
 else:
-    map_region = st.selectbox("지도 지역", map_regions, format_func=lambda r: r.name, key="map_region")
+    # 옆 칸에서 고른 데이터의 첫 지역을 기본으로 둔다(전국판을 고르면 지도도 서울 밖 지역부터 보여 준다).
+    # key에 데이터 이름을 넣어, 데이터를 바꾸면 기본 지역도 다시 잡히게 한다.
+    default_region = next((i for i, r in enumerate(map_regions) if r.dataset == choice), 0)
+    map_region = st.selectbox("지도 지역", map_regions, index=default_region, format_func=lambda r: r.name,
+                              key=f"map_region_{choice}")
     map_ds = datasets[map_region.dataset]
     map_industry = st.selectbox(
         "지도 업종",
         sorted(map_ds.scores["industry_name"].dropna().unique()),
-        key="map_industry",
+        key=f"map_industry_{map_region.dataset}",
     )
     map_scores = map_ds.scores[map_ds.scores["industry_name"] == map_industry]
     map_df = map_scores.merge(map_ds.areas[["area_code", "lat", "lon"]], on="area_code", how="left")

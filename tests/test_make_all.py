@@ -104,11 +104,12 @@ def test_app_reads_published_files(built, monkeypatch):
     assert at.info and "행정안전부 인허가 데이터" in at.info[0].value
     assert any("자료: 행정안전부 인허가 데이터" in c.value for c in at.caption)
 
-    # 지도에서 서울 밖 지역을 고르면 전국판 시군구 점을 그린다
-    busan = next(o for o in at.selectbox(key="map_region").options if "부산" in str(o))
-    at.selectbox(key="map_region").select(busan).run()
+    # 전국판을 고르면 지도도 전국판 지역(서울 밖)부터 보여 준다
+    assert at.selectbox(key="map_region_national").value.dataset == "national"
+    # 서울판으로 돌아가면 지도도 서울부터
+    at.radio[0].set_value("seoul").run()
     assert not at.exception
-    assert at.selectbox(key="map_region").value.dataset == "national"
+    assert at.selectbox(key="map_region_seoul").value.dataset == "seoul"
 
 
 def test_app_falls_back_to_synthetic(tmp_path, monkeypatch):
