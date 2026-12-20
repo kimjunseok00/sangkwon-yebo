@@ -43,6 +43,17 @@ SOURCES: dict[str, str] = {
     "synthetic": "가상 데이터(실제 자료 아님)",
 }
 
+# 데이터셋을 고르면 맨 위에 띄우는 한계 안내. 숨기지 않는다는 원칙(성적표와 같은 이유)으로 둔다.
+# 전국판: 전국 자료 안의 과거 맞히기는 통과했지만, 서울 통계와는 폐업을 세는 방식이 달라
+# 서울 교차 확인(#20 C3)이 불통과였다. 문구 원본은 docs/ABOUT.md 4장.
+DATASET_NOTES: dict[str, str] = {
+    "national": (
+        "전국판은 행정안전부 인허가 데이터로 학습하고 채점한 시군구 단위 예보입니다. "
+        "같은 서울 지역을 서울시 통계와 맞춰 보면 업종별 폐업률 순위가 맞지 않습니다(두 출처가 폐업을 다르게 셈). "
+        "서울판과 숫자를 직접 비교하지 마세요."
+    ),
+}
+
 # 서체는 Pretendard 하나. 웹 서체를 못 받아도 기본 산세리프로 뜬다
 _FONT_URL = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
 

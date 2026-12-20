@@ -85,16 +85,30 @@ def test_missing_source_is_skipped(tmp_path):
 
 
 def test_app_reads_published_files(built, monkeypatch):
-    """화면이 실험을 다시 돌리지 않고 published/를 읽어 띄운다. 전국판은 있어도 숨긴다(#21)."""
+    """화면이 실험을 다시 돌리지 않고 published/를 읽어 띄운다.
+
+    처음에는 서울판, 전국판도 고를 수 있다(12/20). 전국판을 고르면 맨 위에 한계 안내가 뜬다.
+    """
     processed, _ = built
     monkeypatch.setattr(config, "PUBLISHED_DIR", processed / "published")
     at = AppTest.from_file(str(APP), default_timeout=60).run()
     assert not at.exception
     assert not at.warning  # 실제 결과이므로 가상 데이터 경고가 없어야 한다
-    assert not at.radio  # 서울판 하나만 남으므로 선택 버튼이 없다
-    assert any("서울판 (상권 단위)" in c.value for c in at.caption)
-    assert not any("전국판" in c.value for c in at.caption)
+    assert not at.info  # 서울판에는 전국판 안내가 없다
+    assert at.radio[0].value == "seoul"
+    assert list(at.radio[0].options) == ["서울판 (상권 단위)", "전국판 (시군구 단위)"]
     assert any(config.CAUTION_TEXT in c.value for c in at.caption)
+
+    at.radio[0].set_value("national").run()
+    assert not at.exception
+    assert at.info and "행정안전부 인허가 데이터" in at.info[0].value
+    assert any("자료: 행정안전부 인허가 데이터" in c.value for c in at.caption)
+
+    # 지도에서 서울 밖 지역을 고르면 전국판 시군구 점을 그린다
+    busan = next(o for o in at.selectbox(key="map_region").options if "부산" in str(o))
+    at.selectbox(key="map_region").select(busan).run()
+    assert not at.exception
+    assert at.selectbox(key="map_region").value.dataset == "national"
 
 
 def test_app_falls_back_to_synthetic(tmp_path, monkeypatch):

@@ -43,18 +43,20 @@ def test_regions_are_17_unique_and_inside_korea():
         assert 33 <= r.lat <= 39 and 124 <= r.lon <= 132, r.name
 
 
-def test_only_seoul_has_forecast_now():
-    """지금은 서울만 예보 데이터셋이 적혀 있다(#20 판정: 서울판만 제품)."""
-    with_data = [r for r in REGIONS if r.dataset is not None]
-    assert [r.name for r in with_data] == ["서울특별시"]
-    assert with_data[0].dataset == "seoul"
-    assert with_data[0].source
+def test_seoul_uses_seoul_and_others_use_national():
+    """서울은 서울판, 나머지 16개 시도는 전국판으로 예보한다(12/20 팀장 결정)."""
+    by_name = {r.name: r for r in REGIONS}
+    assert by_name["서울특별시"].dataset == "seoul"
+    others = [r for r in REGIONS if r.name != "서울특별시"]
+    assert len(others) == 16 and all(r.dataset == "national" for r in others)
+    assert all(r.source for r in REGIONS)
 
 
-def test_seoul_selectable_when_seoul_areas_exist():
-    """서울 데이터셋에 좌표가 있으면 서울만 고를 수 있다. 전국판 데이터가 있어도 다른 지역은 늘지 않는다."""
+def test_regions_selectable_only_for_loaded_datasets():
+    """결과 파일(좌표 포함)이 있는 데이터셋의 지역만 고를 수 있다. 전국판이 없으면 서울만 남는다."""
+    assert [r.name for r in selectable_regions({"seoul": _ds(_AREAS)})] == ["서울특별시"]
     ready = selectable_regions({"seoul": _ds(_AREAS), "national": _ds(_AREAS)})
-    assert [r.name for r in ready] == ["서울특별시"]
+    assert len(ready) == 17 and ready[0].name == "서울특별시"
 
 
 def test_nothing_selectable_without_coordinates():

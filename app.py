@@ -6,8 +6,10 @@
 
 지도(이슈 #6), 후보지 비교(#9), 설명(#8)은 이 위에 붙인다. 출처·한계 안내(#19)는 맨 아래. 성적표 그래프는 ui/scorecard.py(#4, 이민준).
 
-서울판만 보여 준다(12/18, #21). 전국판은 서울 교차 확인(#20 C3)이 불통과라 제품에서 뺐으므로,
-published/national/ 이 있어도 화면에 나오지 않는다. API는 dataset 인자로 따로 고른다.
+서울판과 전국판을 고를 수 있다(12/20 팀장 결정). 처음 열면 서울판이다.
+전국판은 전국 인허가 데이터로 학습·채점한 모델이다(전국 과거 맞히기 3/3 통과). 서울 교차 확인(#20 C3)은
+불통과였고 서울 학습 모델의 전국 적용도 불통과(1/3)였으므로, 전국판을 고르면 그 사실을 맨 위에 밝힌다
+(theme.DATASET_NOTES, 경위는 docs/EXPERIMENTS.md). published/national/ 이 없으면 서울판만 보인다.
 """
 
 import tempfile
@@ -24,9 +26,9 @@ from ui.map import render_area_map
 from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
 from ui.scorecard import render_scorecard
 
-LABELS = {"seoul": "서울판 (상권 단위)", "synthetic": "가상 데이터"}
-# 화면에서 숨기는 데이터셋. 전국판은 #20 C3 불통과(Spearman -0.094, 기준 0.5)로 제품에서 뺐다(12/14).
-HIDDEN = {"national"}
+LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "synthetic": "가상 데이터"}
+# 화면에서 숨기는 데이터셋. 12/14에는 전국판을 숨겼으나 12/20 팀장 결정으로 보여 준다(docs/EXPERIMENTS.md).
+HIDDEN: set[str] = set()
 
 # 이모지 아이콘은 쓰지 않는다(AGENTS.md 화면 스타일 규칙)
 st.set_page_config(page_title="상권예보", layout="wide")
@@ -45,7 +47,7 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 datasets = load_datasets(str(config.PUBLISHED_DIR))
 # 서울판이 가장 앞, 숨길 데이터셋은 뺀다. 전국판 결과만 있는 폴더면 보여 줄 것이 없으므로 이유를 알리고 멈춘다.
 names = sorted((n for n in datasets if n not in HIDDEN),
-               key=lambda n: ["seoul", "synthetic"].index(n) if n in LABELS else 9)
+               key=lambda n: ["seoul", "national", "synthetic"].index(n) if n in LABELS else 9)
 if not names:
     st.error("화면에 보여 줄 서울판 결과가 없습니다. `python -m experiments.make_all --only seoul`로 만드세요.")
     st.stop()
@@ -66,6 +68,9 @@ base_year = int(ds.scores["base_year"].iloc[0]) if len(ds.scores) else None
 if ds.meta.get("source") == "synthetic":
     st.warning("실제 데이터가 없어 **가상 데이터**로 표시 중입니다. 숫자에 의미가 없습니다. "
                "`python -m experiments.make_all`로 실제 결과를 만드세요.")
+# 데이터셋마다 알아야 할 한계를 맨 위에 밝힌다(전국판: 서울 통계와 폐업을 세는 방식이 다름)
+if choice in theme.DATASET_NOTES:
+    st.info(theme.DATASET_NOTES[choice])
 
 # --- 머리 영역: 무엇을 하는 화면인지 → 기준 정보 → 예보 단계 읽는 법 → 바로가기 ---
 st.markdown(theme.masthead_html(LABELS.get(choice, choice), base_year), unsafe_allow_html=True)
