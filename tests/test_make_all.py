@@ -85,24 +85,16 @@ def test_missing_source_is_skipped(tmp_path):
 
 
 def test_app_reads_published_files(built, monkeypatch):
-    """화면이 실험을 다시 돌리지 않고 published/를 읽어 띄운다.
-
-    처음에는 공식 예보인 서울판을 보여 주고, 전국판은 '검증 미통과 참고판'으로 고를 수 있다(12/20).
-    전국판을 고르면 맨 위에 참고판 경고가 떠야 한다(#20 C3 불통과를 숨기지 않는다).
-    """
+    """화면이 실험을 다시 돌리지 않고 published/를 읽어 띄운다. 전국판은 있어도 숨긴다(#21)."""
     processed, _ = built
     monkeypatch.setattr(config, "PUBLISHED_DIR", processed / "published")
     at = AppTest.from_file(str(APP), default_timeout=60).run()
     assert not at.exception
-    assert not at.warning  # 서울판은 실제 결과이고 공식 예보이므로 경고가 없어야 한다
-    assert at.radio[0].value == "seoul"  # 처음 열 때는 서울판
-    assert list(at.radio[0].options) == ["서울판 (상권 단위)", "전국판 (시군구 단위, 참고판)"]
+    assert not at.warning  # 실제 결과이므로 가상 데이터 경고가 없어야 한다
+    assert not at.radio  # 서울판 하나만 남으므로 선택 버튼이 없다
+    assert any("서울판 (상권 단위)" in c.value for c in at.caption)
+    assert not any("전국판" in c.value for c in at.caption)
     assert any(config.CAUTION_TEXT in c.value for c in at.caption)
-
-    at.radio[0].set_value("national").run()
-    assert not at.exception
-    assert at.warning and "검증 미통과 참고판" in at.warning[0].value
-    assert any("행정안전부 인허가 데이터" in c.value for c in at.caption)
 
 
 def test_app_falls_back_to_synthetic(tmp_path, monkeypatch):

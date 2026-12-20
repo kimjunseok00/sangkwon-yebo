@@ -6,9 +6,8 @@
 
 지도(이슈 #6), 후보지 비교(#9), 설명(#8)은 이 위에 붙인다. 출처·한계 안내(#19)는 맨 아래. 성적표 그래프는 ui/scorecard.py(#4, 이민준).
 
-공식 예보는 서울판이다(12/18, #21). 전국판은 서울 교차 확인(#20 C3)이 불통과라 제품에서 뺐지만,
-published/national/ 이 있으면 '검증 미통과 참고판'으로 고를 수 있게 하고 맨 위에 그 사실을 띄운다(12/20).
-처음 열 때는 항상 서울판이다. 지도는 서울만 예보 지역으로 둔다(ui/national_map.py REGIONS).
+서울판만 보여 준다(12/18, #21). 전국판은 서울 교차 확인(#20 C3)이 불통과라 제품에서 뺐으므로,
+published/national/ 이 있어도 화면에 나오지 않는다. API는 dataset 인자로 따로 고른다.
 """
 
 import tempfile
@@ -25,9 +24,9 @@ from ui.map import render_area_map
 from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
 from ui.scorecard import render_scorecard
 
-LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위, 참고판)", "synthetic": "가상 데이터"}
-# 화면에서 숨기는 데이터셋. 전국판은 #20 C3 불통과(12/14)지만 숨기지 않고 참고판으로 보여 준다(12/20, theme.REFERENCE_NOTICES).
-HIDDEN: set[str] = set()
+LABELS = {"seoul": "서울판 (상권 단위)", "synthetic": "가상 데이터"}
+# 화면에서 숨기는 데이터셋. 전국판은 #20 C3 불통과(Spearman -0.094, 기준 0.5)로 제품에서 뺐다(12/14).
+HIDDEN = {"national"}
 
 # 이모지 아이콘은 쓰지 않는다(AGENTS.md 화면 스타일 규칙)
 st.set_page_config(page_title="상권예보", layout="wide")
@@ -46,7 +45,7 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 datasets = load_datasets(str(config.PUBLISHED_DIR))
 # 서울판이 가장 앞, 숨길 데이터셋은 뺀다. 전국판 결과만 있는 폴더면 보여 줄 것이 없으므로 이유를 알리고 멈춘다.
 names = sorted((n for n in datasets if n not in HIDDEN),
-               key=lambda n: ["seoul", "national", "synthetic"].index(n) if n in LABELS else 9)
+               key=lambda n: ["seoul", "synthetic"].index(n) if n in LABELS else 9)
 if not names:
     st.error("화면에 보여 줄 서울판 결과가 없습니다. `python -m experiments.make_all --only seoul`로 만드세요.")
     st.stop()
@@ -67,9 +66,6 @@ base_year = int(ds.scores["base_year"].iloc[0]) if len(ds.scores) else None
 if ds.meta.get("source") == "synthetic":
     st.warning("실제 데이터가 없어 **가상 데이터**로 표시 중입니다. 숫자에 의미가 없습니다. "
                "`python -m experiments.make_all`로 실제 결과를 만드세요.")
-# 검증을 통과하지 못한 참고판도 맨 위에 그 사실을 띄운다(전국판, #20 C3 불통과)
-if choice in theme.REFERENCE_NOTICES:
-    st.warning(theme.REFERENCE_NOTICES[choice])
 
 # --- 머리 영역: 무엇을 하는 화면인지 → 기준 정보 → 예보 단계 읽는 법 → 바로가기 ---
 st.markdown(theme.masthead_html(LABELS.get(choice, choice), base_year), unsafe_allow_html=True)
