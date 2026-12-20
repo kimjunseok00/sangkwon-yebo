@@ -1,0 +1,45 @@
+{
+  "name": "national",
+  "source": "real",
+  "built_at": "2026-12-20T04:08:57+00:00",
+  "base_year": 2025,
+  "n_cells": 2223,
+  "gate_passed": true,
+  "gate_detail": "모델 AUC가 더 나은 기준선보다 0.02 이상 높은 연도: 3/3 (필요 2)",
+  "gate_gain_per_year": {
+    "2022": 0.0224,
+    "2023": 0.0451,
+    "2024": 0.0333
+  },
+  "caution_hit_rate": {
+    "2022": {
+      "n_caution": 562,
+      "hit_rate": 0.4128,
+      "base_rate": 0.2525
+    },
+    "2023": {
+      "n_caution": 561,
+      "hit_rate": 0.4278,
+      "base_rate": 0.2525
+    },
+    "2024": {
+      "n_caution": 559,
+      "hit_rate": 0.4204,
+      "base_rate": 0.2535
+    }
+  },
+  "n_labeled_by_year": {
+    "2019": 2258,
+    "2020": 2244,
+    "2021": 2243,
+    "2022": 2230,
+    "2023": 2226,
+    "2024": 2217
+  },
+  "has_areas": true,
+  "test_years": [
+    2022,
+    2023,
+    2024
+  ]
+}
