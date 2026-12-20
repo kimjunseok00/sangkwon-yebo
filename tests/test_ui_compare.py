@@ -130,7 +130,7 @@ def test_explain_text_uses_rank_and_level_without_score():
     row = _coffee().iloc[0]
     text = compare.explain_text(row)
     assert "4곳 중 위험 순위 1번째" in text and "'주의'" in text
-    assert "2025년 폐업률은 15.0%로, 최근 3년 평균(10.0%)보다 높은 편입니다." in text
+    assert "2025년 폐업률 15.0%, 최근 3년 평균(10.0%)보다 높은 편." in text
     assert "0.912" not in text and "91" not in text
     for word in _BANNED:
         assert word not in text
@@ -138,7 +138,7 @@ def test_explain_text_uses_rank_and_level_without_score():
 
 def test_explain_text_says_similar_when_close_to_average():
     row = _coffee().iloc[2]  # 8.0%와 8.0%
-    assert "최근 3년 평균(8.0%)과 비슷한 편입니다." in compare.explain_text(row)
+    assert "최근 3년 평균(8.0%)과 비슷한 편." in compare.explain_text(row)
 
 
 def test_explain_text_with_missing_average_says_no_data():
@@ -150,7 +150,7 @@ def test_explain_text_with_missing_average_says_no_data():
 def test_summary_names_the_area_ranked_highest():
     picked = _coffee().iloc[:2]
     text = compare.summary_text(picked, compare.area_labels(_coffee()))
-    assert text == "고른 2곳 중 같은 업종 안 위험 순위가 가장 위쪽인 곳은 망원동입니다."
+    assert text == "고른 2곳 중 같은 업종 안 위험 순위가 가장 높은 곳: **망원동**"
 
 
 def test_card_has_level_color_and_no_score_emoji_or_gradient():
@@ -195,7 +195,7 @@ def test_app_compare_section_runs_to_the_end_on_synthetic_data(tmp_path, monkeyp
     picks = at.multiselect(key="compare_areas_synthetic_커피-음료")
     assert len(picks.value) == 2
     page = " ".join(m.value for m in at.markdown)
-    assert "후보지 비교" in page and "위험 순위가 가장 위쪽인 곳은" in page
+    assert "후보지 비교" in page and "위험 순위가 가장 높은 곳:" in page
     assert page.count('class="sy-cmp-name"') == 2
     assert any("자료: " in c.value for c in at.caption)
 

@@ -5,6 +5,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -33,6 +35,11 @@ def _ds(areas):
 
 def _trace(fig: go.Figure, name: str):
     return next(t for t in fig.data if t.name == name)
+
+
+def _dots(fig: go.Figure) -> list:
+    """이름 있는 점 묶음만(흰 테두리용 밑 점은 이름이 없다)."""
+    return [t for t in fig.data if t.name]
 
 
 def test_regions_are_17_unique_and_inside_korea():
@@ -92,8 +99,8 @@ def test_overview_splits_regions_by_forecast():
 def test_overview_without_ready_regions_marks_all_as_no_forecast():
     """고를 지역이 없으면 '예보 있음' 점이 없고 17곳 모두 '예보 없음'이다."""
     fig = render_national_overview([])
-    assert [t.name for t in fig.data] == [NO_FORECAST_LABEL]
-    assert len(fig.data[0].lat) == 17
+    assert [t.name for t in _dots(fig)] == [NO_FORECAST_LABEL]
+    assert len(_dots(fig)[0].lat) == 17
 
 
 def test_overview_colors_do_not_look_like_forecast_levels():
@@ -109,7 +116,7 @@ def test_overview_colors_do_not_look_like_forecast_levels():
 def test_overview_shows_no_numbers():
     """전국 지도의 hover에는 지역 이름과 예보 유무만 있고 숫자(점수·순위)는 없다."""
     fig = render_national_overview(selectable_regions({"seoul": _ds(_AREAS)}))
-    texts = " ".join(str(c) for t in fig.data for c in t.customdata)
+    texts = " ".join(str(c) for t in _dots(fig) for c in t.customdata)
     assert not any(ch.isdigit() for ch in texts)
 
 
@@ -146,7 +153,7 @@ def test_overview_opens_zoomed_on_seoul_but_keeps_all_regions():
     assert 37.4 < fig.layout.map.center.lat < 37.7
     assert 126.8 < fig.layout.map.center.lon < 127.1
     assert 9 <= fig.layout.map.zoom <= 10
-    assert sum(len(t.lat) for t in fig.data) == len(REGIONS)
+    assert sum(len(t.lat) for t in _dots(fig)) == len(REGIONS)
 
 
 def test_finer_dataset_used_only_when_gate_passed():
@@ -171,3 +178,35 @@ def test_plus_preferred_over_dong_when_both_pass():
     base = {"seoul": _ds(_AREAS), "national": ds(True), "national_dong": ds(True)}
     assert {r.dataset for r in selectable_regions({**base, "national_plus": ds(True)})} == {"seoul", "national_plus"}
     assert {r.dataset for r in selectable_regions({**base, "national_plus": ds(False)})} == {"seoul", "national_dong"}
+
+
+def test_overview_dots_are_blue_with_white_outline():
+    """예보 있는 지역은 포인트 파랑, 없는 지역은 옅은 회청색, 둘 다 흰 테두리(밑에 깐 흰 점)."""
+    from ui.national_map import OUTLINE_COLOR
+    from ui.theme import ACCENT
+    fig = render_national_overview(selectable_regions({"seoul": _ds(_AREAS)}))
+    assert _trace(fig, HAS_FORECAST_LABEL).marker.color == ACCENT
+    halos = [t for t in fig.data if not t.name]
+    assert halos and all(t.marker.color == OUTLINE_COLOR and t.hoverinfo == "skip" for t in halos)
+
+
+def _chart_titles(at) -> list[str]:
+    import json
+    return [json.loads(c.proto.spec)["layout"].get("title", {}).get("text", "") for c in at.get("plotly_chart")]
+
+
+@pytest.mark.parametrize("show", [True, False])
+def test_overview_map_switch(show, monkeypatch):
+    """SHOW_OVERVIEW_MAP을 끄면 '전국 예보 지역' 안내 지도와 옅은 점 설명만 빠지고 상세 지도는 남는다."""
+    from streamlit.testing.v1 import AppTest
+    from core import config
+    from ui import theme
+    # 저장소에 올라 있는 실제 결과(published/)로 띄운다. 좌표 파일이 있어야 상세 지도가 나온다
+    monkeypatch.setattr(config, "PUBLISHED_DIR", config.resolve_published_dir(None))
+    monkeypatch.setattr(theme, "SHOW_OVERVIEW_MAP", show)
+    at = AppTest.from_file(str(config.ROOT / "app.py"), default_timeout=120).run()
+    assert not at.exception
+    titles = _chart_titles(at)
+    assert ("전국 예보 지역" in titles) is show
+    assert any("상권 예보 지도" in t for t in titles)  # 상세 지도는 늘 있다
+    assert any("옅은 점" in c.value for c in at.caption) is show

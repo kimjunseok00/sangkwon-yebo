@@ -5,3 +5,7 @@ primaryColor = "#1D4ED8"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F3F6FC"
 textColor = "#1F2328"
+
+# 오른쪽 위 메뉴를 최소로 둔다. 로컬 실행 때 뜨는 "Deploy" 버튼과 개발자 메뉴를 숨긴다(화면 다듬기 12/20)
+[client]
+toolbarMode = "minimal"
