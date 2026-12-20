@@ -131,3 +131,35 @@ def test_area_centroids_from_store_coordinates():
     assert list(out["area_code"]) == ["3000000"]
     assert abs(out["lat"].iloc[0] - 37.566) < 0.001 and abs(out["lon"].iloc[0] - 126.978) < 0.001
     assert out["area_name"].iloc[0] == "서울특별시 중구"
+
+
+# --- 읍면동 단위(12/20) ---
+from ingest.localdata import _dong_of, to_dong_units  # noqa: E402
+
+
+@pytest.mark.parametrize("address, expected", [
+    ("서울특별시 마포구 망원동 123-1", "망원동"),
+    ("경기도 수원시 장안구 정자동 11", "정자동"),  # 시 아래 구가 있는 곳
+    ("경기도 양평군 양평읍 양근리 1", "양평읍"),  # 리가 아니라 읍
+    ("서울특별시 중구 을지로3가 5", "을지로3가"),
+    ("세종특별자치시 조치원읍 원리 1", "조치원읍"),  # 시군구 토큰이 없는 곳
+    ("부산광역시 해운대구 해운대로 100 (우동, 빌딩)", "우동"),  # 도로명주소는 괄호 속 법정동
+    ("서울특별시 강남구 테헤란로 1", None),  # 동을 알 수 없음
+    (None, None),
+])
+def test_dong_of(address, expected):
+    assert _dong_of(address) == expected
+
+
+def test_to_dong_units_keys_by_authority_and_dong_and_reports_drops():
+    rec = pd.DataFrame({
+        "authority_code": ["3000000", "3000000", "3100000", "3100000"],
+        "address": ["서울특별시 종로구 청운동 1", "서울특별시 종로구 청운동 2",
+                    "서울특별시 중구 청운동 1", "서울특별시 중구 세종대로 1"],
+    })
+    out, report = to_dong_units(rec)
+    assert report == {"rows": 4, "no_dong": 1, "kept": 3}
+    # 같은 동 이름이라도 자치단체가 다르면 다른 칸
+    assert out["authority_code"].tolist() == ["3000000-청운동", "3000000-청운동", "3100000-청운동"]
+    assert out["area_label"].tolist()[0] == "서울특별시 종로구 청운동"
+    assert rec["authority_code"].iloc[0] == "3000000"  # 입력은 바꾸지 않는다

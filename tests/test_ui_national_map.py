@@ -147,3 +147,15 @@ def test_overview_opens_zoomed_on_seoul_but_keeps_all_regions():
     assert 126.8 < fig.layout.map.center.lon < 127.1
     assert 9 <= fig.layout.map.zoom <= 10
     assert sum(len(t.lat) for t in fig.data) == len(REGIONS)
+
+
+def test_finer_dataset_used_only_when_gate_passed():
+    """읍면동 전국판은 판정 통과(gate_passed True)일 때만 시군구 전국판 대신 쓴다."""
+    from types import SimpleNamespace
+
+    def ds(passed):
+        return SimpleNamespace(areas=_AREAS, meta={"gate_passed": passed})
+
+    base = {"seoul": _ds(_AREAS), "national": ds(True)}
+    assert {r.dataset for r in selectable_regions({**base, "national_dong": ds(False)})} == {"seoul", "national"}
+    assert {r.dataset for r in selectable_regions({**base, "national_dong": ds(True)})} == {"seoul", "national_dong"}

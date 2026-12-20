@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import plotly.graph_objects as go
@@ -72,6 +72,20 @@ REGIONS: tuple[Region, ...] = (
 )
 
 
+# 더 잘게 나눈 데이터셋. 결과 파일이 있고 meta.json의 판정(gate_passed)이 통과일 때만 원래 것 대신 쓴다.
+# 통과하지 못하면 원래 단위(시군구)를 그대로 둔다(docs/EXPERIMENTS.md '전국판 읍면동 단위 판정').
+FINER: dict[str, str] = {"national": "national_dong"}
+
+
+def finer_dataset(name: str | None, datasets: Mapping[str, Any]) -> str | None:
+    """name 대신 쓸 더 잘게 나눈 데이터셋 이름. 없거나 판정 불통과면 name 그대로."""
+    finer = FINER.get(name or "")
+    ds = datasets.get(finer) if finer else None
+    if ds is not None and getattr(ds, "meta", {}).get("gate_passed") is True:
+        return finer
+    return name
+
+
 def selectable_regions(
     datasets: Mapping[str, Any],
     regions: tuple[Region, ...] = REGIONS,
@@ -86,9 +100,10 @@ def selectable_regions(
     for r in regions:
         if r.dataset is None:
             continue
-        ds = datasets.get(r.dataset)
+        name = finer_dataset(r.dataset, datasets)
+        ds = datasets.get(name)
         if ds is not None and getattr(ds, "areas", None) is not None:
-            out.append(r)
+            out.append(r if name == r.dataset else replace(r, dataset=name))
     return out
 
 

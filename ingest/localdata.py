@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 
 import numpy as np
@@ -158,6 +159,59 @@ def _area_name(address: pd.Series) -> pd.Series:
     return first2.where(~has_gu, first2 + " " + third)
 
 
+# 지번주소의 읍면동 토큰(법정동). '을지로3가'처럼 '가'로 끝나는 동도 있다.
+_DONG_TOKEN = re.compile(r"^[가-힣0-9·.]+(동|읍|면|가)$")
+# 도로명주소 끝의 괄호 속 법정동: '... 월드컵로 123 (망원동, ○○빌딩)'
+_PAREN_DONG = re.compile(r"\(([가-힣0-9·.]+(?:동|가|읍|면))[,)]")
+
+
+def _dong_of(address: str) -> str | None:
+    """주소 하나 → 읍면동 이름. 못 찾으면 None.
+
+    지번주소: 시도 다음의 시·군·구 토큰을 건너뛰고 처음 나오는 '~동/읍/면/가' 토큰.
+    도로명주소: 도로명('~로', '~길')이 먼저 나오므로 괄호 속 법정동을 쓴다.
+    """
+    if not isinstance(address, str):
+        return None
+    for tok in address.split()[1:]:
+        if _DONG_TOKEN.match(tok):
+            return tok
+        if tok.endswith(("시", "군", "구")):
+            continue  # 시군구(예: 수원시 장안구)
+        break  # 도로명·번지가 먼저 나오면 지번 방식으로는 못 찾는다
+    m = _PAREN_DONG.search(address)
+    return m.group(1) if m else None
+
+
+def to_dong_units(records: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """칸 단위를 시군구 → 읍면동으로 좁힌다(12/20, 서울 밖 지역을 더 촘촘히 보기 위해).
+
+    입력: clean_records 결과. 출력: (같은 형식의 기록, 보고서).
+    authority_code를 '자치단체코드-읍면동'으로 바꾸고 area_label(예: '부산광역시 해운대구 우동')을 붙인다.
+    그러면 to_quarterly_panel·area_centroids를 고치지 않고 읍면동 칸으로 계산된다.
+    읍면동을 못 찾은 기록은 빼고 그 수를 보고서에 남긴다(조용히 버리지 않는다).
+    법정동 기준이다(행정동이 아님). 같은 동 이름이 다른 시군구에 있어도 자치단체코드가 붙어 섞이지 않는다.
+    """
+    uniq = pd.Series(records["address"].dropna().unique())
+    lookup = dict(zip(uniq, uniq.map(_dong_of)))
+    dong = records["address"].map(lookup)
+    keep = dong.notna()
+    report = {"rows": len(records), "no_dong": int((~keep).sum())}
+    rec = records[keep].copy()
+    d = dong[keep].astype(str)
+    rec["area_label"] = _area_name(rec["address"]) + " " + d
+    rec["authority_code"] = rec["authority_code"].astype(str) + "-" + d
+    report["kept"] = len(rec)
+    return rec.reset_index(drop=True), report
+
+
+def _labels(records: pd.DataFrame) -> pd.Series:
+    """지역 이름: 읍면동 단위면 area_label, 시군구 단위면 주소에서 만든 시군구 이름."""
+    if "area_label" in records.columns:
+        return records["area_label"]
+    return _area_name(records["address"])
+
+
 def clean_records(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """원본 행을 정리하고, 빠진 행이 몇 개인지 보고서(dict)를 함께 돌려준다.
 
@@ -246,7 +300,7 @@ def to_quarterly_panel(records: pd.DataFrame, first_year: int = FIRST_YEAR,
     panel[["open_stores", "close_stores"]] = panel[["open_stores", "close_stores"]].fillna(0)
 
     names = (
-        rec.assign(area_name=_area_name(rec["address"]))
+        rec.assign(area_name=_labels(rec))
         .groupby("authority_code")["area_name"]
         .agg(lambda s: s.mode().iloc[0] if not s.mode().empty else "")
     )
@@ -257,7 +311,7 @@ def to_quarterly_panel(records: pd.DataFrame, first_year: int = FIRST_YEAR,
     panel["quarter_code"] = panel["year"] * 10 + panel["quarter"]
     panel["area_code"] = panel["authority_code"]
     panel["area_name"] = panel["authority_code"].map(names)
-    panel["area_type"] = "시군구"
+    panel["area_type"] = "읍면동" if "area_label" in rec.columns else "시군구"
     panel["industry_name"] = panel["industry_code"].map(ind_names)
     panel["franchise_stores"] = np.nan  # 인허가 데이터에 없음
     panel = panel[panel["stores"] > 0]
@@ -287,7 +341,7 @@ def area_centroids(records: pd.DataFrame) -> pd.DataFrame | None:
     out = pd.DataFrame({"area_code": med.index, "lat": lat, "lon": lon, "n_points": med["n_points"].to_numpy()})
     # 한반도 범위를 벗어나면 좌표가 잘못된 것이므로 뺀다
     out = out[out["lat"].between(33, 39) & out["lon"].between(124, 132)]
-    names = records.assign(area_name=_area_name(records["address"])).groupby("authority_code")["area_name"].agg(
+    names = records.assign(area_name=_labels(records)).groupby("authority_code")["area_name"].agg(
         lambda s: s.mode().iloc[0] if not s.mode().empty else "")
     out["area_name"] = out["area_code"].map(names)
     return out.reset_index(drop=True)
@@ -323,6 +377,7 @@ def main() -> None:
     parser.add_argument("csv", type=Path)
     parser.add_argument("--inspect", action="store_true", help="열 이름과 품질만 확인(#20)")
     parser.add_argument("--out-dir", type=Path, default=Path("data/processed"))
+    parser.add_argument("--unit", choices=["sigungu", "dong"], default="sigungu", help="칸 단위(기본 시군구)")
     opts = parser.parse_args()
     if opts.inspect:
         inspect(opts.csv)
@@ -331,11 +386,16 @@ def main() -> None:
 
     records, report = clean_records(read_localdata(opts.csv))
     print("정리 보고:", report)
+    suffix = ""
+    if opts.unit == "dong":
+        records, dong_report = to_dong_units(records)
+        print("읍면동 보고:", dong_report)
+        suffix = "_dong"
     panel = to_quarterly_panel(records)
     opts.out_dir.mkdir(parents=True, exist_ok=True)
-    panel.to_csv(opts.out_dir / "national_panel.csv", index=False)
+    panel.to_csv(opts.out_dir / f"national{suffix}_panel.csv", index=False)
     data = build_dataset(panel)
-    data.to_csv(opts.out_dir / "national_dataset.csv", index=False)
+    data.to_csv(opts.out_dir / f"national{suffix}_dataset.csv", index=False)
     n_cells = panel[["area_code", "industry_code"]].drop_duplicates().shape[0]
     print(f"저장: national_panel.csv {len(panel):,}행, national_dataset.csv {len(data):,}행, 칸 {n_cells:,}개")
     print("연도별 정답 있는 칸:", data.groupby("year")["risk_next"].count().to_dict())

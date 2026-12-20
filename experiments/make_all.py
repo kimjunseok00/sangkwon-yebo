@@ -86,7 +86,11 @@ class SeoulSource(Source):
         return coords.reset_index(drop=True)
 
 
+@dataclass
 class NationalSource(Source):
+    #: 칸 단위. 'sigungu'(시군구, 기본) 또는 'dong'(읍면동, 12/20 추가)
+    unit: str = "sigungu"
+
     def find_inputs(self, raw_dir: Path) -> list[Path]:
         f = raw_dir / "localdata_food.csv"
         return [f] if f.exists() else []
@@ -94,10 +98,13 @@ class NationalSource(Source):
     def build(self, inputs: list[Path]) -> pd.DataFrame:
         from ingest.localdata import clean_records, read_localdata, to_quarterly_panel
 
-        from ingest.localdata import area_centroids
+        from ingest.localdata import area_centroids, to_dong_units
 
         records, report = clean_records(read_localdata(inputs[0]))
         print(f"  정리 보고: {report}")
+        if self.unit == "dong":
+            records, dong_report = to_dong_units(records)
+            print(f"  읍면동 보고: {dong_report}")
         self._areas = area_centroids(records)
         return build_dataset(to_quarterly_panel(records))
 
@@ -108,6 +115,8 @@ class NationalSource(Source):
 SOURCES: dict[str, Source] = {
     "seoul": SeoulSource("seoul", "dataset.csv"),
     "national": NationalSource("national", "national_dataset.csv"),
+    # 읍면동 단위 전국판(12/20). 판정을 통과할 때만 화면에서 시군구 대신 쓴다(ui/national_map.py FINER).
+    "national_dong": NationalSource("national_dong", "national_dong_dataset.csv", unit="dong"),
 }
 
 

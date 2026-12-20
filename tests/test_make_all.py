@@ -67,15 +67,24 @@ def built(tmp_path_factory):
 
 def test_both_datasets_published(built):
     processed, summary = built
-    assert set(summary) == {"seoul", "national"}
+    assert set(summary) == {"seoul", "national", "national_dong"}
     assert all(m["source"] == "real" for m in summary.values())
     loaded = load_all(processed / "published")
-    assert set(loaded) == {"seoul", "national"}
+    assert set(loaded) == {"seoul", "national", "national_dong"}
     meta = json.loads((processed / "published" / "national" / "meta.json").read_text(encoding="utf-8"))
     assert "gate_detail" in meta and "gate_gain_per_year" in meta and meta["has_areas"]
     national = loaded["national"]
     assert national.history is not None and len(national.areas) == 8
     assert national.areas["lat"].between(33, 39).all()
+
+
+def test_national_dong_uses_dong_cells(built):
+    """읍면동 단위 전국판: 칸 이름에 읍면동이 붙고, 단위가 '읍면동'이다(12/20)."""
+    processed, _ = built
+    dong = load_all(processed / "published")["national_dong"]
+    assert (dong.scores["area_type"] == "읍면동").all()
+    assert dong.scores["area_name"].str.endswith("어느읍").all()
+    assert len(dong.areas) == 8
 
 
 def test_missing_source_is_skipped(tmp_path):

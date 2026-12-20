@@ -23,10 +23,11 @@ from core.llm import LLMError
 from engine.ask import extract, search
 from ui import about, compare, theme
 from ui.map import render_area_map
-from ui.national_map import NO_FORECAST_NOTICE, render_national_overview, selectable_regions
+from ui.national_map import FINER, NO_FORECAST_NOTICE, render_national_overview, selectable_regions
 from ui.scorecard import render_scorecard
 
-LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "synthetic": "가상 데이터"}
+LABELS = {"seoul": "서울판 (상권 단위)", "national": "전국판 (시군구 단위)", "national_dong": "전국판 (읍면동 단위)",
+          "synthetic": "가상 데이터"}
 # 화면에서 숨기는 데이터셋. 12/14에는 전국판을 숨겼으나 12/20 팀장 결정으로 보여 준다(docs/EXPERIMENTS.md).
 HIDDEN: set[str] = set()
 
@@ -46,8 +47,10 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 
 datasets = load_datasets(str(config.PUBLISHED_DIR))
 # 서울판이 가장 앞, 숨길 데이터셋은 뺀다. 전국판 결과만 있는 폴더면 보여 줄 것이 없으므로 이유를 알리고 멈춘다.
-names = sorted((n for n in datasets if n not in HIDDEN),
-               key=lambda n: ["seoul", "national", "synthetic"].index(n) if n in LABELS else 9)
+# 더 잘게 나눈 데이터셋(읍면동)은 판정을 통과했을 때만 보여 준다(ui/national_map.py FINER)
+hidden = HIDDEN | {f for f in FINER.values() if f in datasets and datasets[f].meta.get("gate_passed") is not True}
+names = sorted((n for n in datasets if n not in hidden),
+               key=lambda n: list(LABELS).index(n) if n in LABELS else 9)
 if not names:
     st.error("화면에 보여 줄 서울판 결과가 없습니다. `python -m experiments.make_all --only seoul`로 만드세요.")
     st.stop()
