@@ -90,18 +90,38 @@ class SeoulSource(Source):
 class NationalSource(Source):
     #: 칸 단위. 'sigungu'(시군구, 기본) 또는 'dong'(읍면동, 12/20 추가)
     unit: str = "sigungu"
+    #: 함께 쓸 추가 인허가 파일 종류(ingest.localdata.EXTRA_FILES의 키). 비어 있으면 일반음식점만.
+    extras: tuple[str, ...] = ()
 
     def find_inputs(self, raw_dir: Path) -> list[Path]:
+        """일반음식점 파일 + 추가 파일. 추가 파일을 쓰는 데이터셋은 추가 파일이 하나도 없으면 건너뛴다."""
+        from ingest.localdata import EXTRA_FILES
+
         f = raw_dir / "localdata_food.csv"
-        return [f] if f.exists() else []
+        if not f.exists():
+            return []
+        extra = [raw_dir / EXTRA_FILES[k][0] for k in self.extras if (raw_dir / EXTRA_FILES[k][0]).exists()]
+        if self.extras and not extra:
+            return []
+        return [f, *extra]
 
     def build(self, inputs: list[Path]) -> pd.DataFrame:
         from ingest.localdata import clean_records, read_localdata, to_quarterly_panel
 
         from ingest.localdata import area_centroids, to_dong_units
 
+        from ingest.localdata import EXTRA_FILES
+
         records, report = clean_records(read_localdata(inputs[0]))
-        print(f"  정리 보고: {report}")
+        print(f"  정리 보고(일반음식점): {report}")
+        by_file = {spec[0]: spec for spec in EXTRA_FILES.values()}
+        parts = [records]
+        for path in inputs[1:]:
+            _, imap, default = by_file[path.name]
+            extra, extra_report = clean_records(read_localdata(path), imap, default)
+            print(f"  정리 보고({path.name}): {extra_report}")
+            parts.append(extra)
+        records = pd.concat(parts, ignore_index=True)
         if self.unit == "dong":
             records, dong_report = to_dong_units(records)
             print(f"  읍면동 보고: {dong_report}")
@@ -117,6 +137,9 @@ SOURCES: dict[str, Source] = {
     "national": NationalSource("national", "national_dataset.csv"),
     # 읍면동 단위 전국판(12/20). 판정을 통과할 때만 화면에서 시군구 대신 쓴다(ui/national_map.py FINER).
     "national_dong": NationalSource("national_dong", "national_dong_dataset.csv", unit="dong"),
+    # 읍면동 + 휴게음식점·제과점영업 파일(12/20). 판정을 통과할 때만 national_dong 대신 쓴다.
+    "national_plus": NationalSource("national_plus", "national_plus_dataset.csv", unit="dong",
+                                    extras=("rest", "bakery")),
 }
 
 

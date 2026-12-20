@@ -74,15 +74,16 @@ REGIONS: tuple[Region, ...] = (
 
 # 더 잘게 나눈 데이터셋. 결과 파일이 있고 meta.json의 판정(gate_passed)이 통과일 때만 원래 것 대신 쓴다.
 # 통과하지 못하면 원래 단위(시군구)를 그대로 둔다(docs/EXPERIMENTS.md '전국판 읍면동 단위 판정').
-FINER: dict[str, str] = {"national": "national_dong"}
+# 앞에 있는 것부터 먼저 쓴다(national_plus: 읍면동 + 휴게음식점·제과점, national_dong: 읍면동).
+FINER: dict[str, tuple[str, ...]] = {"national": ("national_plus", "national_dong")}
 
 
 def finer_dataset(name: str | None, datasets: Mapping[str, Any]) -> str | None:
-    """name 대신 쓸 더 잘게 나눈 데이터셋 이름. 없거나 판정 불통과면 name 그대로."""
-    finer = FINER.get(name or "")
-    ds = datasets.get(finer) if finer else None
-    if ds is not None and getattr(ds, "meta", {}).get("gate_passed") is True:
-        return finer
+    """name 대신 쓸 데이터셋 이름. FINER 후보 중 결과 파일이 있고 판정 통과인 첫 번째. 없으면 name 그대로."""
+    for finer in FINER.get(name or "", ()):
+        ds = datasets.get(finer)
+        if ds is not None and getattr(ds, "meta", {}).get("gate_passed") is True:
+            return finer
     return name
 
 

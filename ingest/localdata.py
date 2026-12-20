@@ -81,6 +81,27 @@ INDUSTRY_MAP: dict[str, tuple[str, str]] = {
 # 일부러 넣지 않은 업태: 출장조리, 이동조리, 푸드트럭, 키즈카페, 일반조리판매 등(합계 약 0.15%).
 # 고정 점포 영업이 아니거나 외식업으로 보기 어려워 '미분류'로 세고 뺀다.
 
+# --- 12/20 추가: 휴게음식점·제과점영업 인허가 파일 (카페·제과·패스트푸드 보강) ---
+# 일반음식점 파일에는 커피전문점·제과점·패스트푸드 상당수가 빠져 있다(이들은 주로 휴게음식점·제과점영업으로 허가).
+# ⚠️ 업태 값은 공공데이터포털 파일의 `--inspect` 업태 빈도표로 확인해 고친다(값이 다르면 '미분류'로 세고 보고).
+REST_INDUSTRY_MAP: dict[str, tuple[str, str]] = {
+    "커피숍": ("NL10", "카페"),
+    "다방": ("NL10", "카페"),
+    "전통찻집": ("NL10", "카페"),
+    "패스트푸드": ("NL08", "패스트푸드"),
+    "과자점": ("NL11", "제과·디저트"),
+    "떡카페": ("NL11", "제과·디저트"),
+    "아이스크림": ("NL11", "제과·디저트"),
+}
+# 제과점영업은 파일 전체가 한 업종이다. 업태 칸이 비어 있어도 이 업종으로 본다.
+BAKERY_DEFAULT: tuple[str, str] = ("NL11", "제과·디저트")
+
+# 추가 파일 종류 → (data/raw/ 저장 이름, 업태 대응표, 업태가 대응표에 없을 때 기본 업종 또는 None)
+EXTRA_FILES: dict[str, tuple[str, dict[str, tuple[str, str]], tuple[str, str] | None]] = {
+    "rest": ("localdata_rest.csv", REST_INDUSTRY_MAP, None),
+    "bakery": ("localdata_bakery.csv", {}, BAKERY_DEFAULT),
+}
+
 # 서울판 업종과 비교할 때 쓰는 대응표(experiments/crosscheck.py). 확실히 같은 것만 넣는다.
 SEOUL_CROSSWALK = {
     "NL01": "한식음식점",
@@ -212,7 +233,8 @@ def _labels(records: pd.DataFrame) -> pd.Series:
     return _area_name(records["address"])
 
 
-def clean_records(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def clean_records(raw: pd.DataFrame, industry_map: dict[str, tuple[str, str]] | None = None,
+                  default_industry: tuple[str, str] | None = None) -> tuple[pd.DataFrame, dict]:
     """원본 행을 정리하고, 빠진 행이 몇 개인지 보고서(dict)를 함께 돌려준다.
 
     결측을 조용히 버리지 않고 report에 남겨, #20 판정에서 데이터 품질을 숫자로 볼 수 있게 한다.
@@ -224,7 +246,10 @@ def clean_records(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # 폐업이 아닌데 폐업일자가 있는 행은 재개업 등으로 보고 폐업일자를 무시한다
     df.loc[~is_closed, "close_date"] = pd.NaT
 
-    mapped = df["biz_type"].map(lambda v: INDUSTRY_MAP.get(v))
+    # 파일마다 업태 대응표가 다르다(일반음식점 INDUSTRY_MAP, 휴게음식점 REST_INDUSTRY_MAP 등).
+    # default_industry가 있으면 대응표에 없는 업태를 그 업종으로 본다(제과점영업처럼 파일 전체가 한 업종일 때).
+    imap = INDUSTRY_MAP if industry_map is None else industry_map
+    mapped = df["biz_type"].map(lambda v: imap.get(v, default_industry))
     df["industry_code"] = mapped.map(lambda t: t[0] if t else None)
     df["industry_name"] = mapped.map(lambda t: t[1] if t else None)
 

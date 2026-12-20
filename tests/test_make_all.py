@@ -67,8 +67,10 @@ def built(tmp_path_factory):
 
 def test_both_datasets_published(built):
     processed, summary = built
-    assert set(summary) == {"seoul", "national", "national_dong"}
-    assert all(m["source"] == "real" for m in summary.values())
+    # 휴게음식점·제과점 파일이 없으면 national_plus는 건너뛴다
+    assert set(summary) == {"seoul", "national", "national_dong", "national_plus"}
+    assert "skipped" in summary["national_plus"]
+    assert all(m["source"] == "real" for k, m in summary.items() if k != "national_plus")
     loaded = load_all(processed / "published")
     assert set(loaded) == {"seoul", "national", "national_dong"}
     meta = json.loads((processed / "published" / "national" / "meta.json").read_text(encoding="utf-8"))
@@ -85,6 +87,21 @@ def test_national_dong_uses_dong_cells(built):
     assert (dong.scores["area_type"] == "읍면동").all()
     assert dong.scores["area_name"].str.endswith("어느읍").all()
     assert len(dong.areas) == 8
+
+
+def test_national_plus_merges_rest_and_bakery_files(tmp_path):
+    """휴게음식점·제과점영업 파일을 일반음식점과 합쳐 카페·제과·패스트푸드 칸을 늘린다(12/20)."""
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_national_raw(raw, n=1500, seed=0)
+    food = pd.read_csv(raw / "localdata_food.csv", encoding="cp949", dtype=str)
+    rest = food.assign(업태구분명=np.where(np.arange(len(food)) % 2 == 0, "커피숍", "패스트푸드"))
+    rest.to_csv(raw / "localdata_rest.csv", index=False, encoding="cp949")
+    food.assign(업태구분명="").to_csv(raw / "localdata_bakery.csv", index=False, encoding="cp949")
+    summary = make_all(raw, tmp_path / "processed", only=["national_plus"])
+    assert summary["national_plus"]["source"] == "real"
+    data = pd.read_csv(tmp_path / "processed" / "national_plus_dataset.csv")
+    assert {"카페", "패스트푸드", "제과·디저트", "한식"} <= set(data["industry_name"])
 
 
 def test_missing_source_is_skipped(tmp_path):

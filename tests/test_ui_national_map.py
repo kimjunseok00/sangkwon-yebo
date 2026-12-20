@@ -159,3 +159,15 @@ def test_finer_dataset_used_only_when_gate_passed():
     base = {"seoul": _ds(_AREAS), "national": ds(True)}
     assert {r.dataset for r in selectable_regions({**base, "national_dong": ds(False)})} == {"seoul", "national"}
     assert {r.dataset for r in selectable_regions({**base, "national_dong": ds(True)})} == {"seoul", "national_dong"}
+
+
+def test_plus_preferred_over_dong_when_both_pass():
+    """휴게·제과까지 합친 판이 통과하면 그것을, 불통과면 읍면동판을 쓴다."""
+    from types import SimpleNamespace
+
+    def ds(passed):
+        return SimpleNamespace(areas=_AREAS, meta={"gate_passed": passed})
+
+    base = {"seoul": _ds(_AREAS), "national": ds(True), "national_dong": ds(True)}
+    assert {r.dataset for r in selectable_regions({**base, "national_plus": ds(True)})} == {"seoul", "national_plus"}
+    assert {r.dataset for r in selectable_regions({**base, "national_plus": ds(False)})} == {"seoul", "national_dong"}
