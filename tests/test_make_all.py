@@ -121,11 +121,13 @@ def test_app_reads_published_files(built, monkeypatch):
     assert not at.exception
     assert not at.warning  # 실제 결과이므로 가상 데이터 경고가 없어야 한다
     assert not at.info  # 서울판에는 전국판 안내가 없다
-    assert at.radio[0].value == "seoul"
-    assert list(at.radio[0].options) == ["서울판 (상권 단위)", "전국판 (시군구 단위)"]
+    # 데이터 고르기는 옆 칸의 드롭다운(12/20 화면 다듬기)
+    data_choice = at.sidebar.selectbox(key="dataset_choice")
+    assert data_choice.value == "seoul"
+    assert list(data_choice.options) == ["서울판 (상권 단위)", "전국판 (시군구 단위)"]
     assert any(config.CAUTION_TEXT in c.value for c in at.caption)
 
-    at.radio[0].set_value("national").run()
+    at.sidebar.selectbox(key="dataset_choice").set_value("national").run()
     assert not at.exception
     assert at.info and "행정안전부 인허가 데이터" in at.info[0].value
     assert any("자료: 행정안전부 인허가 데이터" in c.value for c in at.caption)
@@ -133,7 +135,7 @@ def test_app_reads_published_files(built, monkeypatch):
     # 전국판을 고르면 지도도 전국판 지역(서울 밖)부터 보여 준다
     assert at.selectbox(key="map_region_national").value.dataset == "national"
     # 서울판으로 돌아가면 지도도 서울부터
-    at.radio[0].set_value("seoul").run()
+    at.sidebar.selectbox(key="dataset_choice").set_value("seoul").run()
     assert not at.exception
     assert at.selectbox(key="map_region_seoul").value.dataset == "seoul"
 

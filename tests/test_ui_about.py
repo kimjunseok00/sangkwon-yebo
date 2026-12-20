@@ -107,7 +107,7 @@ def test_app_shows_about_section(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PUBLISHED_DIR", tmp_path / "empty")  # 가상 데이터로 띄운다
     at = AppTest.from_file(str(APP), default_timeout=120).run()
     assert not at.exception
-    blocks = [m.value for m in at.markdown]
+    blocks = [m.value for m in at.main.markdown]  # 옆 칸(사이드바 머리 띠)은 빼고 본문만 본다
     assert any('href="#about"' in b and "출처·한계" in b for b in blocks)
     assert any('id="about"' in b for b in blocks)
     about_block = next(b for b in blocks if 'class="sy-about"' in b)

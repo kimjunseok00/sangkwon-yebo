@@ -173,21 +173,21 @@ def explain_text(row: pd.Series) -> str:
     순위 → 단계 → 올해 폐업률과 3년 평균 비교 순서. '망한다' 같은 단정 표현은 쓰지 않는다.
     """
     parts = [
-        f"같은 업종 {int(row['n_in_industry']):,}곳 중 위험 순위 {int(row['rank_in_industry']):,}번째로, "
-        f"'{row['level']}' 단계입니다."
+        f"같은 업종 {int(row['n_in_industry']):,}곳 중 위험 순위 {int(row['rank_in_industry']):,}번째, "
+        f"'{row['level']}' 단계."
     ]
     now, avg, year = row["close_rate"], row["close_rate_3y"], int(row["base_year"])
     if _is_missing(now) or _is_missing(avg):
-        parts.append(f"{year}년 폐업률은 {pct(now)}, 최근 3년 평균은 {pct(avg)}이라 둘을 비교하지 않았습니다.")
+        parts.append(f"{year}년 폐업률 {pct(now)}, 최근 3년 평균 {pct(avg)}이라 비교하지 않음.")
     else:
         gap = float(now) - float(avg)
         if abs(gap) <= SIMILAR_BAND:
-            trend = f"최근 3년 평균({pct(avg)})과 비슷한 편입니다"
+            trend = f"최근 3년 평균({pct(avg)})과 비슷한 편"
         elif gap > 0:
-            trend = f"최근 3년 평균({pct(avg)})보다 높은 편입니다"
+            trend = f"최근 3년 평균({pct(avg)})보다 높은 편"
         else:
-            trend = f"최근 3년 평균({pct(avg)})보다 낮은 편입니다"
-        parts.append(f"과거 통계상 {year}년 폐업률은 {pct(now)}로, {trend}.")
+            trend = f"최근 3년 평균({pct(avg)})보다 낮은 편"
+        parts.append(f"과거 통계상 {year}년 폐업률 {pct(now)}, {trend}.")
     return " ".join(parts)
 
 
@@ -195,8 +195,8 @@ def summary_text(picked: pd.DataFrame, labels: dict[str, str]) -> str:
     """비교한 곳들 가운데 위험 순위가 가장 위쪽인 곳을 한 줄로 알려 준다."""
     top = picked.sort_values("rank_in_industry").iloc[0]
     return (
-        f"고른 {len(picked)}곳 중 같은 업종 안 위험 순위가 가장 위쪽인 곳은 "
-        f"{labels.get(str(top['area_code']), top['area_name'])}입니다."
+        f"고른 {len(picked)}곳 중 같은 업종 안 위험 순위가 가장 높은 곳: "
+        f"**{labels.get(str(top['area_code']), top['area_name'])}**"
     )
 
 

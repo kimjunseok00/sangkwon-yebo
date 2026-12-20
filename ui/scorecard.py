@@ -6,21 +6,30 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import config
 from core.published import Dataset
+from core import config
 from core.schemas import RESULT_COLUMNS
+from ui.map import level_color
+from ui.theme import ACCENT, SOURCES, built_at_text, chart_fig, chart_theme, gate_sentence, highlight_label
 
 _METHOD_LABELS = {
     "model": "모델",
     "baseline_last_year": "작년 폐업률 기준선",
     "baseline_3y_avg": "최근 3년 평균 기준선",
 }
+# 모델 막대만 화면 포인트 색(파랑)으로 칠하고 기준선은 회색으로 둬서 "모델이 기준선보다 나은가"가 한눈에 보이게 한다.
+# 파랑은 ui/theme.py의 ACCENT 하나만 쓴다(예보 단계 색과 겹치지 않는 색)
 _METHOD_COLORS = {
-    "model": "#404040",
+    "model": ACCENT,
     "baseline_last_year": "#9AA0A6",
     "baseline_3y_avg": "#D0D0D0",
 }
-_LEVEL_COLORS = {"평이": "#9AA0A6", "관심": "#E0A100", "주의": "#D9480F"}
+# AUC 쉬운 풀이. experiments/backtest.py의 evaluate가 시험 연도 칸 전체에서 roc_auc_score(정답 risk_next =
+# 다음 해 같은 업종 폐업률 상위 25%, 점수 = 모델 점수)로 계산하는 값과 같은 뜻이다
+AUC_NOTE = (
+    "! AUC: 다음 해 실제로 폐업이 몰린 곳(같은 업종 폐업률 상위 25%)과 아닌 곳을 하나씩 뽑았을 때, "
+    "몰린 곳을 더 위험하다고 맞힐 확률. 0.5면 동전 던지기, 1에 가까울수록 정확."
+)
 _HISTORY_COLUMNS = {
     "base_year", "area_code", "area_name", "area_type", "industry_code",
     "industry_name", "rank_in_industry", "n_in_industry", "level",
@@ -28,7 +37,8 @@ _HISTORY_COLUMNS = {
 }
 
 
-def _metric_chart(results: pd.DataFrame, metric: str, title: str, percent: bool) -> go.Figure:
+def _metric_chart(results: pd.DataFrame, metric: str, title: str, percent: bool,
+                  full_title: str | None = None) -> go.Figure:
     """성적표의 한 지표를 연도별 그룹 막대그래프로 만든다."""
     fig = go.Figure()
     present_methods = results["method"].drop_duplicates().tolist()
@@ -54,12 +64,16 @@ def _metric_chart(results: pd.DataFrame, metric: str, title: str, percent: bool)
                 "예측 기준 연도 %{x}<br>" + title + ": %{y:.3f}<extra>%{fullData.name}</extra>"
             ),
         ))
+    # 제목은 맨 위, 범례는 그 아래 한 줄에 둔다. 둘을 같은 높이에 두면 긴 제목("상위 10% 경고 정밀도")이
+    # 범례 첫 항목과 겹친다. 위쪽 여백(t)을 넓혀 제목과 범례가 각자 자리를 갖게 한다
     fig.update_layout(
-        title=title,
+        # 그래프 제목에는 풀어 쓴 이름(full_title)을, 세로축과 마우스 안내에는 짧은 이름(title)을 쓴다
+        title={"text": full_title or title, "x": 0, "xanchor": "left", "y": 0.98, "yanchor": "top",
+               "font": {"size": 16}},
         barmode="group",
         bargap=0.2,
-        margin={"l": 8, "r": 8, "t": 48, "b": 8},
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0},
+        margin={"l": 8, "r": 8, "t": 88, "b": 8},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0, "xanchor": "left"},
         xaxis_title="예측 기준 연도",
         yaxis_title=title,
         yaxis={"range": [0, 1], "tickformat": ".0%" if percent else ".2f"},
@@ -70,18 +84,20 @@ def _metric_chart(results: pd.DataFrame, metric: str, title: str, percent: bool)
 
 def _render_history(ds: Dataset) -> None:
     """타임머신에서 과거 예보를 고르고 정답을 직접 공개한다."""
-    st.subheader("타임머신: 그해의 예보와 다음 해 결과")
+    st.markdown("### " + highlight_label("타임머신: 그해 예보는 맞았을까요?"), unsafe_allow_html=True)
     history = ds.history
     if history is None or history.empty:
-        st.info("타임머신 기록이 없습니다.")
+        st.info("타임머신 기록 없음")
         return
 
     missing = _HISTORY_COLUMNS - set(history.columns)
     if missing:
         raise ValueError(f"타임머신 기록에 필요한 열이 없습니다: {sorted(missing)}")
 
+    # 세 칸(연도, 업종, 지역)을 한 줄에 나란히 둔다. 고르는 순서대로 왼쪽부터 놓는다
+    year_col, industry_col, area_col = st.columns([1, 2, 2])
     years = sorted(pd.to_numeric(history["base_year"], errors="raise").astype(int).unique())
-    year = st.selectbox("예측 기준 연도", years, index=len(years) - 1, key=f"{ds.name}-history-year")
+    year = year_col.selectbox("예측 기준 연도", years, index=len(years) - 1, key=f"{ds.name}-history-year")
     by_year = history[pd.to_numeric(history["base_year"], errors="raise") == year]
     industries = (
         by_year[["industry_code", "industry_name"]]
@@ -90,7 +106,7 @@ def _render_history(ds: Dataset) -> None:
     )
     industry_codes = industries["industry_code"].tolist()
     industry_names = dict(zip(industries["industry_code"], industries["industry_name"]))
-    industry_code = st.selectbox(
+    industry_code = industry_col.selectbox(
         "업종",
         industry_codes,
         format_func=lambda code: industry_names[code],
@@ -106,7 +122,7 @@ def _render_history(ds: Dataset) -> None:
         (row.area_code, row.area_name, row.area_type)
         for row in areas.itertuples(index=False)
     ]
-    area_code, area_name, _ = st.selectbox(
+    area_code, area_name, _ = area_col.selectbox(
         "지역",
         area_options,
         format_func=lambda area: f"{area[1]} ({area[2]})",
@@ -114,12 +130,12 @@ def _render_history(ds: Dataset) -> None:
     )
     selected = by_industry[by_industry["area_code"] == area_code]
     if selected.empty:
-        st.info("선택한 조건의 예보 기록이 없습니다.")
+        st.info("선택한 조건의 예보 기록 없음")
         return
     row = selected.iloc[0]
 
     level = str(row["level"])
-    color = _LEVEL_COLORS.get(level, "#9AA0A6")
+    color = level_color(level)  # 지도·범례·예보 표와 같은 단계 색(ui/map.py)
     st.markdown(
         f'<div style="border-left: 8px solid {color}; padding: 8px 12px; '
         f'font-size: 1.25rem; font-weight: 600;">{level}</div>',
@@ -143,7 +159,7 @@ def _render_history(ds: Dataset) -> None:
             f"(아무 곳이나 골랐다면 {summary['base_rate']:.1%})"
         )
     else:
-        st.caption("그해 '주의' 예보의 적중률 집계가 없습니다.")
+        st.caption("그해 '주의' 예보 적중률 집계 없음")
 
     if st.button(
         "정답 공개",
@@ -152,7 +168,7 @@ def _render_history(ds: Dataset) -> None:
         actual = row["actual_caution"]
         target_year = year + 1
         if pd.isna(actual):
-            st.info(f"{target_year}년 실제 결과가 기록되어 있지 않습니다.")
+            st.info(f"{target_year}년 실제 결과 기록 없음")
         elif int(actual) == 1:
             st.write(f"{target_year}년 실제: 같은 업종 폐업률 상위 25%였음")
         else:
@@ -165,10 +181,10 @@ def render_scorecard(ds: Dataset) -> None:
     Args:
         ds: core.published.load_all()이 읽은 데이터셋.
     """
-    st.subheader("성적표: 과거를 얼마나 맞혔나")
+    st.markdown("### " + highlight_label("성적표: 과거 예보는 얼마나 맞았는지 알려드릴게요"), unsafe_allow_html=True)
     results = ds.scorecard
     if results.empty:
-        st.info("성적표 기록이 없습니다.")
+        st.info("성적표 기록 없음")
     else:
         missing = set(RESULT_COLUMNS) - set(results.columns)
         if missing:
@@ -176,25 +192,27 @@ def render_scorecard(ds: Dataset) -> None:
         results = results.copy()
         results["test_year"] = pd.to_numeric(results["test_year"], errors="raise")
 
-        st.write(ds.meta.get("gate_detail", ""))
+        # 기술 문장(meta.json gate_detail) 대신 같은 판정을 쉬운 말로 쓴다
+        st.write(gate_sentence(ds.meta))
+        dark = bool(st.session_state.get("dark_mode", False))  # 옆 칸 "다크 모드" 스위치(app.py)
         auc_col, precision_col = st.columns(2)
         with auc_col:
             st.plotly_chart(
-                _metric_chart(results, "auc", "AUC", percent=False),
-                width="stretch",
+                chart_fig(_metric_chart(results, "auc", "AUC", percent=False,
+                                        full_title="AUC (Area Under the Curve)"), dark),
+                width="stretch", theme=chart_theme(dark),
             )
         with precision_col:
             st.plotly_chart(
-                _metric_chart(results, "precision_at_top", "상위 10% 경고 정밀도", percent=True),
-                width="stretch",
+                chart_fig(_metric_chart(results, "precision_at_top", "상위 10% 경고 정밀도", percent=True), dark),
+                width="stretch", theme=chart_theme(dark),
             )
-        st.caption("모델이 기준선보다 낮은 해도 포함한 전체 시험 결과입니다.")
+        st.caption("모델이 기준선보다 낮은 해도 빼지 않은 전체 시험 결과")
+        st.caption(AUC_NOTE)
 
     _render_history(ds)
-    source = {
-        "seoul": "서울시 상권분석서비스",
-        "national": "행정안전부 지방행정 인허가 데이터",
-        "synthetic": "가상 데이터",
-    }.get(ds.name, ds.name)
-    st.caption(f"자료: {source} · 결과 생성: {ds.meta.get('built_at', '기준일 정보 없음')}")
+    # 출처 이름은 화면 다른 곳과 같은 표(ui/theme.py SOURCES)에서 읽는다. 없는 이름이면 내부 이름 대신 '출처 정보 없음'
+    source = SOURCES.get(ds.name, "출처 정보 없음")
+    # 결과 만든 시각(ISO)은 사이드바와 같은 "2026년 12월 18일" 꼴(한국 시간)로 보여 준다
+    st.caption(f"자료: {source} · 결과 생성: {built_at_text(ds.meta.get('built_at'))}")
     st.caption(config.CAUTION_TEXT)

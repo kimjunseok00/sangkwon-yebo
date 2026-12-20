@@ -23,13 +23,31 @@ import plotly.graph_objects as go
 
 from ui.map import MAP_STYLE
 
-# 전국 지도의 두 가지 표시. 예보 단계 색(ui.map.LEVEL_COLORS)과 겹치지 않게 흑백만 쓴다(AGENTS.md)
-HAS_FORECAST_COLOR = "#202124"  # 진한 회색: 예보가 있는 지역
-NO_FORECAST_COLOR = "#D0D3D6"  # 옅은 회색: 위치만 표시한 지역. 평이(#9AA0A6)보다 옅게 해 구분한다
+# 전국 지도의 두 가지 표시. 예보 단계 색(초록·노랑·빨강, ui.map.LEVEL_COLORS)과 헷갈리지 않게 파란 계열만 쓴다.
+# 회색 바탕 지도 위에서 묻히지 않도록 점 둘레에 흰 테두리를 깐다(OUTLINE_COLOR)
+HAS_FORECAST_COLOR = "#1D4ED8"  # 포인트 파랑(ui.theme.ACCENT, 성적표 모델 막대와 같은 색): 예보가 있는 지역
+NO_FORECAST_COLOR = "#A9B7CF"  # 옅은 회청색: 위치만 표시한 지역
+OUTLINE_COLOR = "#FFFFFF"
 HAS_FORECAST_LABEL = "예보 있음"
 NO_FORECAST_LABEL = "예보 없음"
 
-NO_FORECAST_NOTICE = "옅은 점은 예보 결과 파일이 없는 지역으로, 위치만 표시했습니다. 서울은 상권 단위, 서울 밖은 시군구 단위입니다."
+NO_FORECAST_NOTICE = "옅은 점: 예보 결과 없는 지역, 위치만 표시. 서울은 상권 단위, 서울 밖은 시군구 단위."
+
+# 서울 밖 지역에 실제로 쓰는 데이터셋 → 지도 아래에 적을 단위
+_UNIT_BY_DATASET = {"national": "시군구", "national_dong": "읍면동", "national_plus": "읍면동"}
+
+
+def no_forecast_notice(ready: list["Region"]) -> str:
+    """전국 지도 아래 안내 한 줄. 서울 밖 지역이 실제로 어떤 단위(시군구/읍면동) 데이터로 그려지는지 적는다.
+
+    selectable_regions가 판정을 통과한 더 촘촘한 데이터셋(FINER)으로 바꿔 넣으므로, 그 결과를 보고 단위를 정한다.
+    서울 밖 예보가 없으면 서울 단위만 적는다.
+    """
+    units = {_UNIT_BY_DATASET[r.dataset] for r in ready if r.dataset in _UNIT_BY_DATASET}
+    head = "옅은 점: 예보 결과 없는 지역, 위치만 표시. 서울은 상권 단위"
+    if not units:
+        return head + "."
+    return head + ", 서울 밖은 " + "·".join(sorted(units)) + " 단위."
 
 # 처음 열 때는 예보가 있는 서울 쪽을 확대해 보여 준다(파주부터 성남까지, 인천부터 하남까지).
 # 지도는 그대로 전국 지도라서 축소하면 다른 시도 위치도 보인다.
@@ -126,6 +144,18 @@ def render_national_overview(
     for label, color, size, members in groups:
         if not members:
             continue
+        # 흰 테두리: 지도 점(Scattermap)은 테두리 선을 지원하지 않아, 조금 큰 흰 점을 같은 자리에 먼저 깐다.
+        # 이름이 없고 범례·마우스 안내에 나오지 않는다
+        fig.add_trace(
+            go.Scattermap(
+                lat=[r.lat for r in members],
+                lon=[r.lon for r in members],
+                mode="markers",
+                marker={"size": size + 5, "color": OUTLINE_COLOR},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
         fig.add_trace(
             go.Scattermap(
                 lat=[r.lat for r in members],
