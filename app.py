@@ -48,7 +48,9 @@ def load_datasets(published_dir: str) -> dict[str, Dataset]:
 datasets = load_datasets(str(config.PUBLISHED_DIR))
 # 서울판이 가장 앞, 숨길 데이터셋은 뺀다. 전국판 결과만 있는 폴더면 보여 줄 것이 없으므로 이유를 알리고 멈춘다.
 # 더 잘게 나눈 데이터셋(읍면동)은 판정을 통과했을 때만 보여 준다(ui/national_map.py FINER)
+# 통과하면 원래 단위(시군구)는 데이터 선택에서 내린다(같은 지역을 두 단위로 보여 주면 헷갈리므로)
 hidden = HIDDEN | {f for f in FINER.values() if f in datasets and datasets[f].meta.get("gate_passed") is not True}
+hidden |= {c for c, f in FINER.items() if f in datasets and f not in hidden}
 names = sorted((n for n in datasets if n not in hidden),
                key=lambda n: list(LABELS).index(n) if n in LABELS else 9)
 if not names:
